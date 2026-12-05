@@ -1,0 +1,255 @@
+// Slate core: decides where windows go. It knows nothing about any window
+// system; everything it needs comes through the `platform` object:
+//
+//   screens()            -> [{id, key, name, frame}]   usable area of each screen;
+//                           key names the physical monitor so its layouts
+//                           come back when it is plugged in again
+//   activeSpace(screen)  -> space id        the space showing on that screen
+//   currentScreen()      -> screen id       screen to act on when nothing is focused
+//   window(id)           -> {screen, space, frame, tileable} | null
+//   focusedWindow()      -> id | null
+//   setFrame(id, rect), focus(id), moveToScreen(id, screen)
+//   warpPointer({x, y}), showMessage(text, screen, svgIcon)
+//
+// The platform reports changes with add/remove/focused/dragEnded/resized and
+// then calls reflow() (debounced as it sees fit). command() reflows itself.
+//
+// `monitors` is the state worth saving between sessions:
+//   {[screen key]: {name, layout, spaces: {[space]: {layout, states: {[layout]: {count, ratio}}}}}}
+//   sameForAll: unless false, every space on the monitor uses the monitor's layout.
+// A space with no layout of its own uses its monitor's, then the first in the cycle.
+
+import {BUILTIN, layoutSvg} from './layouts.js';
+
+export const DEFAULTS = {
+    available: {},  // layout key -> makeLayout() result
+    layouts: ['tall', 'wide', 'fullscreen', 'column'],  // the ones cycle-layout visits
+    margin: 0,
+    resizeStep: 0.05,
+    mouseFollowsFocus: false,
+};
+
+export const COMMANDS = [
+    'cycle-layout', 'cycle-layout-backward',
+    'shrink-main', 'expand-main', 'increase-main', 'decrease-main',
+    'focus-ccw', 'focus-cw', 'focus-main',
+    'swap-ccw', 'swap-cw', 'swap-main',
+    'focus-screen-ccw', 'focus-screen-cw', 'swap-screen-ccw', 'swap-screen-cw',
+    'toggle-float', 'toggle-tiling', 'reflow', 'display-current-layout',
+    ...BUILTIN.map(key => `select-${key}-layout`),
+];
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const inset = (r, d) => ({...r, x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d});
+const contains = (r, p) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+const mod = (i, n) => ((i % n) + n) % n;
+
+export class Slate {
+    constructor(platform, config = {}) {
+        this.platform = platform;
+        this.config = {...DEFAULTS, ...config};
+        this.enabled = true;
+        this.order = [];              // every managed window id, in tiling order
+        this.floating = new Set();
+        this.monitors = {};
+        this.lastFocused = new Map(); // "screen:space" -> window id
+    }
+
+    // --- events from the platform ---
+
+    add(id, floating = false) {
+        if (!this.order.includes(id))
+            this.order.push(id);
+        if (floating)
+            this.floating.add(id);
+    }
+
+    remove(id) {
+        this.order = this.order.filter(other => other !== id);
+        this.floating.delete(id);
+    }
+
+    focused(id) {
+        const w = this.platform.window(id);
+        if (w)
+            this.lastFocused.set(`${w.screen}:${w.space}`, id);
+    }
+
+    // A window was dropped at `point`: trade places with the tile under it.
+    dragEnded(id, point) {
+        const group = this._groupOf(id);
+        const target = group?.assignments?.find(a => a.id !== id && contains(a.rect, point));
+        if (target)
+            this._swap(id, target.id);
+    }
+
+    // The user resized a tiled window to `frame`: move the pane boundary by as much
+    // as the window grew or shrank. Using the change, not the new size, keeps a
+    // window that shares its pane from dragging all its siblings along with it.
+    resized(id, frame) {
+        const group = this._groupOf(id);
+        const a = group?.assignments?.find(other => other.id === id);
+        if (!a?.rect.axis)
+            return;
+        const dim = a.rect.axis === 'x' ? 'w' : 'h';
+        const delta = (frame[dim] - a.frame[dim]) * (a.rect.span ?? 1) / group.area[dim];
+        group.state.ratio = clamp(group.state.ratio + (a.rect.main ? delta : -delta), 0.1, 0.9);
+    }
+
+    reflow() {
+        if (!this.enabled)
+            return;
+        // Every screen's visible space gets an entry in `monitors`, windows or not,
+        // so settings can offer a layout for it.
+        for (const s of this.platform.screens())
+            this._group(s.id, this.platform.activeSpace(s.id));
+        const groups = new Map();
+        for (const id of this.order) {
+            const w = this.platform.window(id);
+            if (w)
+                groups.set(`${w.screen}:${w.space}`, w);
+        }
+        for (const {screen, space} of groups.values()) {
+            for (const {id, frame} of this._group(screen, space).assignments ?? [])
+                this.platform.setFrame(id, frame);
+        }
+    }
+
+    // --- commands ---
+
+    command(name) {
+        const p = this.platform;
+        const focused = p.focusedWindow();
+        const at = (focused !== null && p.window(focused)) || {screen: p.currentScreen()};
+        const group = this._group(at.screen, at.space ?? p.activeSpace(at.screen));
+        const {ids, state} = group;
+        // Layout commands change the whole monitor when its spaces share a layout.
+        const space = group.monitor && group.monitor.sameForAll !== false ? group.monitor : group.space;
+        const i = ids.indexOf(focused);
+        const dir = /(ccw|backward)$/.test(name) ? -1 : 1;
+        const select = name.match(/^select-(.+)-layout$/)?.[1];
+        const keys = this._layoutKeys();
+
+        if (!state)  // unknown screen, or no layouts at all
+            return;
+        if (select) {
+            if (!keys.includes(select))
+                return;
+            space.layout = select;
+            this._showLayout(at.screen, select);
+        } else if (name.startsWith('cycle-layout')) {
+            const index = keys.indexOf(group.layoutKey);
+            space.layout = keys[index < 0 ? 0 : mod(index + dir, keys.length)];
+            this._showLayout(at.screen, space.layout);
+        } else if (name === 'display-current-layout') {
+            this._showLayout(at.screen, group.layoutKey);
+        } else if (name === 'shrink-main' || name === 'expand-main') {
+            const step = name === 'expand-main' ? this.config.resizeStep : -this.config.resizeStep;
+            state.ratio = clamp(state.ratio + step, 0.1, 0.9);
+        } else if (name === 'increase-main' || name === 'decrease-main') {
+            state.count = Math.max(1, state.count + (name === 'increase-main' ? 1 : -1));
+        } else if (name === 'focus-cw' || name === 'focus-ccw') {
+            if (ids.length)
+                this._focus(i < 0 ? ids[0] : ids[mod(i + dir, ids.length)]);
+        } else if (name === 'focus-main') {
+            if (ids.length)
+                this._focus(ids[0]);
+        } else if (name === 'swap-cw' || name === 'swap-ccw') {
+            if (i >= 0)
+                this._swap(focused, ids[mod(i + dir, ids.length)]);
+        } else if (name === 'swap-main') {
+            if (i > 0)
+                this._swap(focused, ids[0]);
+        } else if (name.startsWith('focus-screen') || name.startsWith('swap-screen')) {
+            const screens = p.screens().sort((a, b) => a.frame.x - b.frame.x || a.frame.y - b.frame.y);
+            const here = screens.findIndex(s => s.id === at.screen);
+            const target = screens[mod(here + dir, screens.length)];
+            if (target.id === at.screen)
+                return;
+            if (name.startsWith('swap-screen')) {
+                if (focused !== null)
+                    p.moveToScreen(focused, target.id);
+            } else {
+                const there = this._group(target.id, p.activeSpace(target.id));
+                const last = this.lastFocused.get(there.key);
+                const id = there.ids.includes(last) ? last : there.ids[0];
+                if (id === undefined)
+                    p.warpPointer({x: target.frame.x + target.frame.w / 2, y: target.frame.y + target.frame.h / 2});
+                else
+                    this._focus(id);
+            }
+        } else if (name === 'toggle-float') {
+            if (focused === null)
+                return;
+            if (!this.floating.delete(focused))
+                this.floating.add(focused);
+        } else if (name === 'toggle-tiling') {
+            this.enabled = !this.enabled;
+            p.showMessage(this.enabled ? 'Tiling on' : 'Tiling off', at.screen);
+        } else if (name !== 'reflow') {
+            return;
+        }
+        this.reflow();
+    }
+
+    // --- internals ---
+
+    _layoutKeys() {
+        const keys = this.config.layouts.filter(key => key in this.config.available);
+        return keys.length ? keys : Object.keys(this.config.available).slice(0, 1);
+    }
+
+    // Everything about one screen+space: its tiled windows, layout, and where they go.
+    _group(screen, spaceId) {
+        const key = `${screen}:${spaceId}`;
+        const s = this.platform.screens().find(other => other.id === screen);
+        if (!s)
+            return {key, ids: [], assignments: null};
+        const monitor = this.monitors[s.key] ??= {layout: null, spaces: {}};
+        monitor.name = s.name;
+        const space = (monitor.spaces ??= {})[spaceId] ??= {layout: null, states: {}};
+        const available = this.config.available;
+        const choices = monitor.sameForAll !== false ? [monitor.layout] : [space.layout, monitor.layout];
+        const layoutKey = choices.find(k => k in available) ?? this._layoutKeys()[0];
+        const layout = available[layoutKey];
+        const state = layout && ((space.states ??= {})[layoutKey] ??= {count: layout.count, ratio: layout.ratio});
+
+        const ids = this.order.filter(id => {
+            const w = this.platform.window(id);
+            return w && w.tileable && !this.floating.has(id) && w.screen === screen && w.space === spaceId;
+        });
+
+        const half = Math.floor(this.config.margin / 2);
+        const area = inset(s.frame, half);
+        const rects = layout?.frames(ids.length, area, state);
+        const assignments = rects?.map((rect, n) => {
+            const {x, y, w, h} = inset(rect, half);
+            return {id: ids[n], rect, frame: {x, y, w, h}};
+        });
+        return {key, monitor, space, state, layoutKey, ids, area, assignments};
+    }
+
+    _groupOf(id) {
+        const w = this.platform.window(id);
+        return w && this._group(w.screen, w.space);
+    }
+
+    _swap(a, b) {
+        const i = this.order.indexOf(a);
+        const j = this.order.indexOf(b);
+        if (i >= 0 && j >= 0)
+            [this.order[i], this.order[j]] = [b, a];
+    }
+
+    _focus(id) {
+        this.platform.focus(id);
+        const frame = this.platform.window(id)?.frame;
+        if (this.config.mouseFollowsFocus && frame)
+            this.platform.warpPointer({x: frame.x + frame.w / 2, y: frame.y + frame.h / 2});
+    }
+
+    _showLayout(screen, layoutKey) {
+        const layout = this.config.available[layoutKey];
+        this.platform.showMessage(layout.name, screen, layoutSvg(layout));
+    }
+}

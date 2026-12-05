@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.slate" path="/org/gnome/shell/extensions/slate/">
+    <key name="layouts" type="as">
+      <default>['tall', 'wide', 'fullscreen', 'column']</default>
+      <summary>Layouts to cycle through, in order</summary>
+    </key>
+    <key name="window-margin" type="i">
+      <default>0</default>
+      <summary>Gap between windows, in pixels</summary>
+    </key>
+    <key name="resize-step" type="i">
+      <default>5</default>
+      <summary>Percent of the screen that shrink-main and expand-main move the split</summary>
+    </key>
+    <key name="mouse-follows-focus" type="b">
+      <default>false</default>
+      <summary>Move the pointer to a window focused from the keyboard</summary>
+    </key>
+    <key name="float-classes" type="as">
+      <default>[]</default>
+      <summary>WM classes of windows that are never tiled</summary>
+    </key>
+    <key name="float-small-windows" type="b">
+      <default>false</default>
+      <summary>Float new windows smaller than small-window-size</summary>
+    </key>
+    <key name="small-window-size" type="i">
+      <default>500</default>
+      <summary>New windows with less area than a square this many pixels wide float</summary>
+    </key>
+    <key name="remember-app-workspaces" type="b">
+      <default>false</default>
+      <summary>Open each app's windows on the workspace and monitor it was last on</summary>
+    </key>
+    <key name="app-workspaces" type="s">
+      <default>'{}'</default>
+      <summary>JSON: WM class -> {workspace, monitor} last seen</summary>
+    </key>
+    <key name="workspace-count" type="i">
+      <default>1</default>
+      <summary>Number of workspaces, saved so the preferences window can list them all</summary>
+    </key>
+    <key name="monitors" type="s">
+      <default>'{}'</default>
+      <summary>JSON: layouts chosen per monitor and workspace (Slate.monitors in core/slate.js)</summary>
+    </key>
+
+    <!-- Keybindings: one per command in core/slate.js -->
+    <key name="cycle-layout" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;space']</default>
+      <summary>cycle layout</summary>
+    </key>
+    <key name="cycle-layout-backward" type="as">
+      <default>['&lt;Control&gt;&lt;Shift&gt;&lt;Alt&gt;space']</default>
+      <summary>cycle layout backward</summary>
+    </key>
+    <key name="shrink-main" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;h']</default>
+      <summary>shrink main</summary>
+    </key>
+    <key name="expand-main" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;l']</default>
+      <summary>expand main</summary>
+    </key>
+    <key name="increase-main" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;comma']</default>
+      <summary>increase main</summary>
+    </key>
+    <key name="decrease-main" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;period']</default>
+      <summary>decrease main</summary>
+    </key>
+    <key name="focus-ccw" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;j']</default>
+      <summary>focus ccw</summary>
+    </key>
+    <key name="focus-cw" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;k']</default>
+      <summary>focus cw</summary>
+    </key>
+    <key name="focus-main" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;m']</default>
+      <summary>focus main</summary>
+    </key>
+    <key name="swap-ccw" type="as">
+      <default>['&lt;Control&gt;&lt;Shift&gt;&lt;Alt&gt;j']</default>
+      <summary>swap ccw</summary>
+    </key>
+    <key name="swap-cw" type="as">
+      <default>['&lt;Control&gt;&lt;Shift&gt;&lt;Alt&gt;k']</default>
+      <summary>swap cw</summary>
+    </key>
+    <key name="swap-main" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;Return']</default>
+      <summary>swap main</summary>
+    </key>
+    <key name="focus-screen-ccw" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;p']</default>
+      <summary>focus screen ccw</summary>
+    </key>
+    <key name="focus-screen-cw" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;n']</default>
+      <summary>focus screen cw</summary>
+    </key>
+    <key name="swap-screen-ccw" type="as">
+      <default>['&lt;Control&gt;&lt;Shift&gt;&lt;Alt&gt;h']</default>
+      <summary>swap screen ccw</summary>
+    </key>
+    <key name="swap-screen-cw" type="as">
+      <default>['&lt;Control&gt;&lt;Shift&gt;&lt;Alt&gt;l']</default>
+      <summary>swap screen cw</summary>
+    </key>
+    <key name="toggle-float" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;t']</default>
+      <summary>toggle float</summary>
+    </key>
+    <key name="toggle-tiling" type="as">
+      <default>['&lt;Control&gt;&lt;Shift&gt;&lt;Alt&gt;t']</default>
+      <summary>toggle tiling</summary>
+    </key>
+    <key name="reflow" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;z']</default>
+      <summary>reflow</summary>
+    </key>
+    <key name="display-current-layout" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;i']</default>
+      <summary>display current layout</summary>
+    </key>
+    <key name="select-tall-layout" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;a']</default>
+      <summary>select tall layout</summary>
+    </key>
+    <key name="select-tall-right-layout" type="as">
+      <default>[]</default>
+      <summary>select tall right layout</summary>
+    </key>
+    <key name="select-wide-layout" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;s']</default>
+      <summary>select wide layout</summary>
+    </key>
+    <key name="select-column-layout" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;f']</default>
+      <summary>select column layout</summary>
+    </key>
+    <key name="select-row-layout" type="as">
+      <default>[]</default>
+      <summary>select row layout</summary>
+    </key>
+    <key name="select-widescreen-tall-layout" type="as">
+      <default>[]</default>
+      <summary>select widescreen tall layout</summary>
+    </key>
+    <key name="select-widescreen-tall-right-layout" type="as">
+      <default>[]</default>
+      <summary>select widescreen tall right layout</summary>
+    </key>
+    <key name="select-two-pane-layout" type="as">
+      <default>[]</default>
+      <summary>select two pane layout</summary>
+    </key>
+    <key name="select-two-pane-right-layout" type="as">
+      <default>[]</default>
+      <summary>select two pane right layout</summary>
+    </key>
+    <key name="select-3column-left-layout" type="as">
+      <default>[]</default>
+      <summary>select 3column left layout</summary>
+    </key>
+    <key name="select-middle-wide-layout" type="as">
+      <default>[]</default>
+      <summary>select middle wide layout</summary>
+    </key>
+    <key name="select-3column-right-layout" type="as">
+      <default>[]</default>
+      <summary>select 3column right layout</summary>
+    </key>
+    <key name="select-fullscreen-layout" type="as">
+      <default>['&lt;Shift&gt;&lt;Alt&gt;d']</default>
+      <summary>select fullscreen layout</summary>
+    </key>
+    <key name="select-floating-layout" type="as">
+      <default>[]</default>
+      <summary>select floating layout</summary>
+    </key>
+  </schema>
+</schemalist>

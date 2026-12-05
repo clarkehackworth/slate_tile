@@ -1,0 +1,8 @@
+{
+  "uuid": "slate@slate-tile",
+  "name": "Slate",
+  "description": "Automatic tiling window manager with Amethyst-style layouts.",
+  "shell-version": ["51"],
+  "session-modes": ["user", "unlock-dialog"],
+  "settings-schema": "org.gnome.shell.extensions.slate"
+}
