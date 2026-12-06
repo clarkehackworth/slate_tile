@@ -1,0 +1,31 @@
+# Builds Slate.app on macOS and keeps it as a downloadable artifact. Ad-hoc
+# signed: fine for trying it out, not for distribution (that needs a Developer
+# ID certificate and notarization).
+name: macOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test core
+        run: node --test
+
+      - name: Build Slate.app
+        run: make mac
+
+      # ditto keeps the bundle's symlinks and signature intact, unlike zip.
+      - name: Package
+        run: ditto -c -k --keepParent mac/build/Slate.app Slate.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Slate-macOS
+          path: Slate.zip
