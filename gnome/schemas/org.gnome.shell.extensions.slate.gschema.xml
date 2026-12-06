@@ -33,6 +33,10 @@
       <default>false</default>
       <summary>Open each app's windows on the workspace and monitor it was last on</summary>
     </key>
+    <key name="app-workspace-exclude" type="as">
+      <default>[]</default>
+      <summary>WM classes whose workspace is never remembered</summary>
+    </key>
     <key name="app-workspaces" type="s">
       <default>'{}'</default>
       <summary>JSON: WM class -> {workspace, monitor} last seen</summary>

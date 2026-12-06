@@ -321,6 +321,6 @@ test('every command has a keybinding in the GNOME schema, and vice versa', () =>
     const xml = readFileSync(new URL('../gnome/schemas/org.gnome.shell.extensions.slate.gschema.xml', import.meta.url), 'utf8');
     const bindings = [...xml.matchAll(/<key name="([^"]+)" type="as">/g)]
         .map(m => m[1])
-        .filter(name => !['layouts', 'float-classes'].includes(name));
+        .filter(name => !['layouts', 'float-classes', 'app-workspace-exclude'].includes(name));
     assert.deepEqual(bindings.sort(), [...COMMANDS].sort());
 });

@@ -20,6 +20,71 @@ const parse = json => {
     }
 };
 
+// WM class -> label, from installed apps plus classes already seen in app-workspaces.
+// ponytail: guesses the class from StartupWMClass or the desktop id, which is right
+// for most GTK/flatpak apps; the free-text row covers the rest.
+const knownClasses = settings => {
+    const known = new Map();
+    for (const app of Gio.AppInfo.get_all()) {
+        if (!app.should_show())
+            continue;
+        const cls = app.get_startup_wm_class?.() || app.get_id()?.replace(/\.desktop$/, '');
+        if (cls)
+            known.set(cls, `${app.get_display_name()} (${cls})`);
+    }
+    for (const cls of Object.keys(parse(settings.get_string('app-workspaces'))))
+        if (!known.has(cls))
+            known.set(cls, cls);
+    return [...known].sort((a, b) => a[1].localeCompare(b[1]));
+};
+
+// Expandable list of WM classes stored in a string-array key: remove buttons,
+// a searchable app drop-down, and a text row for classes not in the list.
+const classList = (settings, key, title) => {
+    const expander = new Adw.ExpanderRow({title});
+    const known = knownClasses(settings);
+    const labels = new Map(known);
+    let rows = [];
+    const get = () => settings.get_strv(key);
+    const add = cls => cls && !get().includes(cls) && settings.set_strv(key, [...get(), cls]);
+    const refresh = () => {
+        rows.forEach(r => expander.remove(r));
+        rows = get().map(cls => {
+            const row = new Adw.ActionRow({title: labels.get(cls) ?? cls});
+            const del = new Gtk.Button({icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER,
+                css_classes: ['flat'], tooltip_text: 'Remove'});
+            del.connect('clicked', () => settings.set_strv(key, get().filter(c => c !== cls)));
+            row.add_suffix(del);
+            expander.add_row(row);
+            return row;
+        });
+        expander.subtitle = rows.length ? `${rows.length} app${rows.length > 1 ? 's' : ''}` : 'None';
+    };
+
+    const picker = new Adw.ComboRow({
+        title: 'Add app',
+        model: Gtk.StringList.new(['Choose…', ...known.map(([, label]) => label)]),
+        enable_search: true,
+        expression: Gtk.PropertyExpression.new(Gtk.StringObject, null, 'string'),
+    });
+    picker.connect('notify::selected', () => {
+        if (picker.selected > 0 && picker.selected !== Gtk.INVALID_LIST_POSITION) {
+            add(known[picker.selected - 1][0]);
+            picker.selected = 0;
+        }
+    });
+    const entry = new Adw.EntryRow({title: 'Add WM class by name', show_apply_button: true});
+    entry.connect('apply', () => {
+        add(entry.text.trim());
+        entry.text = '';
+    });
+    expander.add_row(picker);
+    expander.add_row(entry);
+    settings.connect(`changed::${key}`, refresh);
+    refresh();
+    return expander;
+};
+
 // ponytail: keybindings aren't listed here; edit them with dconf-editor or
 // `gsettings --schemadir`. Add shortcut rows if that gets annoying.
 export default class SlatePreferences extends ExtensionPreferences {
@@ -259,11 +324,7 @@ export default class SlatePreferences extends ExtensionPreferences {
         const size = spin(floating, 'small-window-size', 'Small window size (px)', 4000,
             'Windows with less area than a square this wide float');
         settings.bind('float-small-windows', size, 'sensitive', Gio.SettingsBindFlags.GET);
-        const classes = new Adw.EntryRow({title: 'Always float these WM classes (comma separated)', show_apply_button: true});
-        classes.text = settings.get_strv('float-classes').join(', ');
-        classes.connect('apply', () => settings.set_strv('float-classes',
-            classes.text.split(',').map(s => s.trim()).filter(Boolean)));
-        floating.add(classes);
+        floating.add(classList(settings, 'float-classes', 'Always float these apps'));
 
         toggle(apps, 'remember-app-workspaces', 'Remember app workspaces',
             'When an app opens, put it on the workspace and monitor it was last on');
@@ -272,6 +333,9 @@ export default class SlatePreferences extends ExtensionPreferences {
         forget.connect('activated', () => settings.set_string('app-workspaces', '{}'));
         settings.connect('changed::app-workspaces', () => (forget.title = `Forget remembered apps (${remembered()})`));
         apps.add(forget);
+        const exclude = classList(settings, 'app-workspace-exclude', "Don't remember these apps");
+        settings.bind('remember-app-workspaces', exclude, 'sensitive', Gio.SettingsBindFlags.GET);
+        apps.add(exclude);
 
         apps.add(new Gtk.Label({
             label: 'Keyboard shortcuts: edit /org/gnome/shell/extensions/slate/ in dconf-editor.',

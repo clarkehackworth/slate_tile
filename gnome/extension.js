@@ -214,9 +214,10 @@ export default class SlateExtension extends Extension {
         // ponytail: with several windows of one app open, the last one listed wins.
         const apps = parse(this._settings.get_string('app-workspaces'));
         const monitors = this._monitors();
+        const excluded = this._settings.get_strv('app-workspace-exclude');
         for (const {win} of this._windows.values()) {
             const app = win.get_wm_class();
-            if (app && !win.is_on_all_workspaces())
+            if (app && !excluded.includes(app) && !win.is_on_all_workspaces())
                 apps[app] = {workspace: win.get_workspace().index(), monitor: monitors[win.get_monitor()]?.key};
         }
         set('app-workspaces', apps);
@@ -225,7 +226,8 @@ export default class SlateExtension extends Extension {
     // An app's first window goes back to the workspace and monitor the app was last on.
     _restoreWorkspace(win) {
         const app = win.get_wm_class();
-        const saved = app && parse(this._settings.get_string('app-workspaces'))[app];
+        const saved = app && !this._settings.get_strv('app-workspace-exclude').includes(app) &&
+            parse(this._settings.get_string('app-workspaces'))[app];
         if (!saved || [...this._windows.values()].some(({win: other}) => other.get_wm_class() === app))
             return;
         const monitor = this._monitors().findIndex(m => m?.key === saved.monitor);
