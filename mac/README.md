@@ -1,0 +1,64 @@
+# Slate for macOS: build notes
+
+**Status: written on Linux and never compiled or run.** There was no Swift
+toolchain where this was written. Expect compile errors on the first build, and
+verify everything below on a real Mac before trusting it. The JavaScript side
+(`glue.js` plus `core/`) is tested: `node --test` from the repo root runs
+`test/mac-glue.test.js`.
+
+## Build and run
+
+    make mac                      # from the repo root; needs Xcode command line tools
+    open mac/build/Slate.app
+
+macOS ties Accessibility access to the code signature. With the default ad-hoc
+signature it asks again after every build; `make mac SIGN="Apple Development: …"`
+avoids that. For quick iteration, `cd mac && swift run` works too: it finds
+`core/` and `glue.js` beside the sources, and Accessibility access goes to the
+terminal app.
+
+## Layout
+
+| File | Role |
+|---|---|
+| `Sources/Slate/Platform.swift` | The `platform` object for `core/slate.js`: Accessibility API, spaces, focus, events, layout-file watching, app-space restore |
+| `Sources/Slate/main.swift` | Menu bar icon and menu, Accessibility prompt, starts Platform |
+| `Sources/Slate/Settings.swift` | Config model (`~/.config/slate/settings.json`) and the SwiftUI settings window |
+| `Sources/Slate/Hotkeys.swift` | Carbon global hotkeys, GNOME-style accelerator strings, shortcut recorder helpers |
+| `glue.js` | Runs in JavaScriptCore after `core/` (imports/exports stripped): builds the Slate, plus helpers the Swift side calls |
+
+## Check first, in order of risk
+
+1. **It compiles.** Likely trouble spots: `@convention(block)` closures passed to
+   JavaScriptCore through `unsafeBitCast` in `Platform.native()`, the
+   `dlsym`'d private function types, and SwiftUI `Picker`/`Section` generics in
+   `Settings.swift`.
+2. **The JS bridge works.** On launch, `native.*` calls must reach Swift and
+   return proper values (arrays/objects, `null` rather than `undefined` where
+   `glue.js` doesn't already coerce). Watch Console.app for `Slate JS:` errors.
+   Windows getting tiled at all is the quick test.
+3. **Restoring app spaces** (Settings › Windows › Remember app spaces). It
+   first tries `CGSMoveWindowsToManagedSpace`, which macOS 14.5+ reportedly
+   ignores unless the Dock calls it. The fallback in `throwWindow` fakes
+   dragging the window by its title bar while pressing Control-<number>. It
+   depends on timing (0.1 s / 0.5 s delays), needs the "Switch to Desktop n"
+   shortcuts enabled, only reaches desktops 1–9, and may tear off a tab in
+   apps with tabs in the title bar.
+4. **Focus on macOS 14+.** `focus()` uses yabai's approach
+   (`_SLPSSetFrontProcessWithOptions` + `SLPSPostEventRecordTo` with a
+   hand-built event record). Check that the shortcuts for focusing the
+   next/previous window really move keyboard focus, not just raise the window.
+
+Also worth a look:
+- Space numbering comes from `CGSCopyManagedDisplaySpaces`. Check it with
+  "Displays have separate Spaces" both on and off, and with a full-screen app
+  open. A full-screen app takes a position, so it shifts the numbering of the
+  desktops after it.
+- Drag-to-swap and mouse-resize rely on a global left-mouse-up monitor plus
+  move/resize notifications seen while the button is down.
+- `NSImage(data:)` with the layout SVGs: if it returns nil, layout icons just
+  don't show (menu, settings, popup).
+- The per-reflow cache (`cached {}` in Platform) assumes nothing outside Slate
+  moves windows within one JS call.
+
+Shortcuts taken deliberately are marked with `ponytail:` comments in the code.

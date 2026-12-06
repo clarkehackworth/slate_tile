@@ -7,8 +7,27 @@ platform is a thin shell around it.
 | Platform | Status |
 |---|---|
 | GNOME Shell 51 (Wayland) | Working: `gnome/` |
-| macOS | Not started |
+| macOS 13+ | Scaffolded, untested: `mac/` |
 | Windows | Not started |
+
+## macOS
+
+On a Mac with the Xcode command line tools (not yet built or tested; see
+[mac/README.md](mac/README.md) before the first build):
+
+    make mac
+    open mac/build/Slate.app
+
+Slate lives in the menu bar: switch tiling on or off, pick a layout, open
+Settings, which has the same pages as on GNOME plus recorded shortcuts and
+start at login. It asks for Accessibility access on first launch. Settings are
+in `~/.config/slate/settings.json`, layouts in `~/.config/slate/layouts/` as below.
+Shortcuts are the same as GNOME's, with Option for Alt. Spaces are numbered as
+in Mission Control. Remembering app spaces moves windows by dragging them with
+Control-<number>, so it needs the "Switch to Desktop n" shortcuts on.
+
+Slate uses private macOS APIs (as Amethyst and yabai do) for spaces and for
+focusing windows; a macOS update can break them.
 
 ## GNOME
 
