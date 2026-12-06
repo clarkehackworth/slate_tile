@@ -1,10 +1,11 @@
 # Slate for macOS: build notes
 
-**Status: written on Linux and never compiled or run.** There was no Swift
-toolchain where this was written. Expect compile errors on the first build, and
-verify everything below on a real Mac before trusting it. The JavaScript side
-(`glue.js` plus `core/`) is tested: `node --test` from the repo root runs
-`test/mac-glue.test.js`.
+**Status: compiles, never run.** It was written on Linux. GitHub Actions
+(`.github/workflows/mac.yml`) builds it on every push to main and keeps
+`Slate.zip` as an artifact; the first build compiled without errors or
+warnings. Nobody has launched it yet, so everything below "Check first" still
+needs checking on a real Mac. The JavaScript side (`glue.js` plus `core/`) is
+tested: `node --test` from the repo root runs `test/mac-glue.test.js`.
 
 ## Build and run
 
@@ -29,22 +30,20 @@ terminal app.
 
 ## Check first, in order of risk
 
-1. **It compiles.** Likely trouble spots: `@convention(block)` closures passed to
-   JavaScriptCore through `unsafeBitCast` in `Platform.native()`, the
-   `dlsym`'d private function types, and SwiftUI `Picker`/`Section` generics in
-   `Settings.swift`.
-2. **The JS bridge works.** On launch, `native.*` calls must reach Swift and
+1. **The JS bridge works.** It compiles, but the `@convention(block)` closures
+   handed to JavaScriptCore through `unsafeBitCast` in `Platform.native()` and the
+   `dlsym`'d private function types can only fail at run time. On launch, `native.*` calls must reach Swift and
    return proper values (arrays/objects, `null` rather than `undefined` where
    `glue.js` doesn't already coerce). Watch Console.app for `Slate JS:` errors.
    Windows getting tiled at all is the quick test.
-3. **Restoring app spaces** (Settings › Windows › Remember app spaces). It
+2. **Restoring app spaces** (Settings › Windows › Remember app spaces). It
    first tries `CGSMoveWindowsToManagedSpace`, which macOS 14.5+ reportedly
    ignores unless the Dock calls it. The fallback in `throwWindow` fakes
    dragging the window by its title bar while pressing Control-<number>. It
    depends on timing (0.1 s / 0.5 s delays), needs the "Switch to Desktop n"
    shortcuts enabled, only reaches desktops 1–9, and may tear off a tab in
    apps with tabs in the title bar.
-4. **Focus on macOS 14+.** `focus()` uses yabai's approach
+3. **Focus on macOS 14+.** `focus()` uses yabai's approach
    (`_SLPSSetFrontProcessWithOptions` + `SLPSPostEventRecordTo` with a
    hand-built event record). Check that the shortcuts for focusing the
    next/previous window really move keyboard focus, not just raise the window.
