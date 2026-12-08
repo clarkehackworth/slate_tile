@@ -17,6 +17,7 @@
 // `monitors` is the state worth saving between sessions:
 //   {[screen key]: {name, layout, spaces: {[space]: {layout, states: {[layout]: {count, ratio}}}}}}
 //   sameForAll: unless false, every space on the monitor uses the monitor's layout.
+//   shrinkSingle: if true, a lone window gets the main pane of a two-window layout.
 // A space with no layout of its own uses its monitor's, then the first in the cycle.
 
 import {BUILTIN, layoutSvg} from './layouts.js';
@@ -221,7 +222,8 @@ export class Slate {
 
         const half = Math.floor(this.config.margin / 2);
         const area = inset(s.frame, half);
-        const rects = layout?.frames(ids.length, area, state);
+        const shrink = monitor.shrinkSingle && ids.length === 1 ? 2 : ids.length;
+        const rects = layout?.frames(shrink, area, state)?.slice(0, ids.length);
         const assignments = rects?.map((rect, n) => {
             const {x, y, w, h} = inset(rect, half);
             return {id: ids[n], rect, frame: {x, y, w, h}};

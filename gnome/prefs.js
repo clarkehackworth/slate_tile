@@ -221,6 +221,19 @@ export default class SlatePreferences extends ExtensionPreferences {
                 sameRow.add_prefix(same);
                 group.add(sameRow);
 
+                const shrink = new Gtk.Switch({active: !!monitor.shrinkSingle, valign: Gtk.Align.CENTER});
+                const shrinkRow = new Adw.ActionRow({
+                    title: 'Shrink single window',
+                    subtitle: 'A lone window gets the size of the main window when two are open',
+                    activatable_widget: shrink,
+                });
+                shrinkRow.add_suffix(shrink);
+                group.add(shrinkRow);
+                shrink.connect('notify::active', () => update(latest => {
+                    if (latest[monitorKey])
+                        latest[monitorKey].shrinkSingle = shrink.active;
+                }));
+
                 // Unset, the monitor uses the first layout in the cycle; show that one.
                 const main = this._layoutCombo('', monitor.layout ?? cycleFirst(), null,
                     key => update(latest => {

@@ -223,6 +223,11 @@ final class Platform {
         queueReflow()
     }
 
+    func setShrinkSingle(monitor: String, _ on: Bool) {
+        js("setShrinkSingle(\(js: monitor), \(on))")
+        queueReflow()
+    }
+
     func forget(monitor: String) {
         js("forgetMonitor(\(js: monitor))")
         queueReflow()

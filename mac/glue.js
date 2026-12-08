@@ -60,6 +60,7 @@ function monitorInfo(counts) {
         const n = counts[key] ?? Math.max(0, ...known.map(i => i + 1));
         return {
             key, name: m.name ?? key, layout: m.layout ?? null, sameForAll: m.sameForAll !== false,
+            shrinkSingle: !!m.shrinkSingle,
             spaces: Array.from({length: n}, (_, i) => m.spaces?.[i]?.layout ?? null),
         };
     });
@@ -79,6 +80,11 @@ function setLayout(key, space, layout) {
 function setSameForAll(key, same) {
     if (slate.monitors[key])
         slate.monitors[key].sameForAll = same;
+}
+
+function setShrinkSingle(key, on) {
+    if (slate.monitors[key])
+        slate.monitors[key].shrinkSingle = on;
 }
 
 function forgetMonitor(key) {

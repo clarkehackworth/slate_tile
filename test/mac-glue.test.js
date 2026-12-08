@@ -47,7 +47,7 @@ test('core and glue load as one script and tile', () => {
     vm.runInContext("setSameForAll('k', false); slate.reflow()", ctx);
     assert.deepEqual({...frames[8]}, {x: 0, y: 250, w: 1000, h: 250});
     assert.equal(JSON.stringify(vm.runInContext('monitorInfo({k: 2})', ctx)),
-        JSON.stringify([{key: 'k', name: 'Screen', layout: null, sameForAll: false, spaces: ['wide', null]}]));
+        JSON.stringify([{key: 'k', name: 'Screen', layout: null, sameForAll: false, shrinkSingle: false, spaces: ['wide', null]}]));
     vm.runInContext("forgetMonitor('k')", ctx);
     assert.equal(vm.runInContext('monitorInfo({}).length', ctx), 0);
 });

@@ -31,6 +31,7 @@ struct MonitorInfo: Codable, Identifiable {
     let name: String
     let layout: String?
     let sameForAll: Bool
+    let shrinkSingle: Bool
     let spaces: [String?] // per space: its layout, or nil to use the monitor's
     var id: String { key }
 }
@@ -168,6 +169,10 @@ private struct WorkspacesTab: View {
                     Toggle("Use one layout", isOn: Binding(
                         get: { monitor.sameForAll },
                         set: { settings.platform?.setSameForAll(monitor: monitor.key, $0) }
+                    ))
+                    Toggle("Shrink single window", isOn: Binding(
+                        get: { monitor.shrinkSingle },
+                        set: { settings.platform?.setShrinkSingle(monitor: monitor.key, $0) }
                     ))
                     // Unset, the monitor uses the first layout in the cycle; show that one.
                     picker(monitor.sameForAll ? "Layout" : "Default layout", inherit: nil,
