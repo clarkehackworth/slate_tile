@@ -203,7 +203,7 @@ export default class SlatePreferences extends ExtensionPreferences {
             groups.forEach(g => page.remove(g));
             groups = [new Adw.PreferencesGroup({
                 description: Object.keys(monitors).length
-                    ? 'Slate remembers the layouts of every monitor and uses them again whenever ' +
+                    ? 'Slate Tile remembers the layouts of every monitor and uses them again whenever ' +
                       'that monitor is plugged back in. Each monitor can use one layout everywhere, ' +
                       'or a different one on each workspace.'
                     : 'No monitors seen yet. They appear here once the extension is on.',

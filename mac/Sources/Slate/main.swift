@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "Slate")
+        statusItem.button?.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "Slate Tile")
         statusItem.menu = NSMenu()
         statusItem.menu?.delegate = self
 
@@ -86,13 +86,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(ActionItem("Settings…", key: ",") { [weak self] in self?.openSettings() })
-        menu.addItem(ActionItem("Quit Slate", key: "q") { NSApp.terminate(nil) })
+        menu.addItem(ActionItem("Quit Slate Tile", key: "q") { NSApp.terminate(nil) })
     }
 
     private func openSettings() {
         if settingsWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings)))
-            window.title = "Slate Settings"
+            window.title = "Slate Tile Settings"
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window

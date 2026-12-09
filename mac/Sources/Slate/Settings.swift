@@ -161,7 +161,7 @@ private struct WorkspacesTab: View {
         Form {
             Text(settings.monitors.isEmpty
                 ? "No monitors seen yet."
-                : "Slate remembers the layouts of every monitor and uses them again whenever that monitor is plugged back in. " +
+                : "Slate Tile remembers the layouts of every monitor and uses them again whenever that monitor is plugged back in. " +
                   "Each monitor can use one layout everywhere, or a different one on each space.")
                 .foregroundStyle(.secondary)
             ForEach(settings.monitors) { monitor in
