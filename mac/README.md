@@ -13,7 +13,7 @@ tested: `node --test` from the repo root runs `test/mac-glue.test.js`.
     open mac/build/Slate.app
 
 macOS ties Accessibility access to the code signature. With the default ad-hoc
-signature it asks again after every build; `make mac SIGN="Apple Development: …"`
+signature it asks again after every build; `make mac SIGN="Developer ID Application: …"`
 avoids that. For quick iteration, `cd mac && swift run` works too: it finds
 `core/` and `glue.js` beside the sources, and Accessibility access goes to the
 terminal app.

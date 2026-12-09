@@ -1,6 +1,9 @@
-# Builds Slate.app on macOS and keeps it as a downloadable artifact. Ad-hoc
-# signed: fine for trying it out, not for distribution (that needs a Developer
-# ID certificate and notarization).
+# Builds Slate.app on macOS and keeps it as a downloadable artifact. With the
+# signing secrets below it is Developer ID signed and notarized; without them
+# (forks, PRs) it falls back to an ad-hoc signature, fine for trying it out.
+# Secrets: MAC_CERT_P12 (base64 .p12), MAC_CERT_PASSWORD, MAC_SIGN_IDENTITY
+# ("Developer ID Application: Name (TEAMID)"), APPLE_ID, APPLE_TEAM_ID,
+# APPLE_APP_PASSWORD (app-specific password).
 name: macOS build
 
 on:
@@ -12,14 +15,35 @@ on:
 jobs:
   build:
     runs-on: macos-latest
+    env:
+      MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
     steps:
       - uses: actions/checkout@v5
 
       - name: Test core
         run: node --test
 
+      - name: Import signing certificate
+        if: env.MAC_CERT_P12 != ''
+        env:
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          kc=$RUNNER_TEMP/build.keychain-db
+          echo "$MAC_CERT_P12" | base64 --decode > $RUNNER_TEMP/cert.p12
+          security create-keychain -p ci "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p ci "$kc"
+          security import $RUNNER_TEMP/cert.p12 -k "$kc" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci "$kc"
+          security list-keychains -d user -s "$kc" login.keychain-db
+
       - name: Build Slate.app
-        run: make mac
+        env:
+          SIGN: ${{ secrets.MAC_SIGN_IDENTITY }}
+          NOTARY_ARGS: --apple-id ${{ secrets.APPLE_ID }} --team-id ${{ secrets.APPLE_TEAM_ID }} --password ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -n "$MAC_CERT_P12" ]; then make notarize SIGN="$SIGN" NOTARY_ARGS="$NOTARY_ARGS"
+          else make mac; fi
 
       # ditto keeps the bundle's symlinks and signature intact, unlike zip.
       - name: Package

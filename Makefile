@@ -17,8 +17,13 @@ install:
 
 # Builds mac/build/Slate.app (on a Mac). macOS ties Accessibility access to the
 # signature, so with the default ad-hoc one (-) it asks again after every build;
-# pass SIGN="Apple Development: ..." to keep it.
+# pass SIGN="Developer ID Application: ..." to keep it (and to distribute).
 SIGN ?= -
+# Secure timestamp is required for notarization; ad-hoc signing can't use one.
+TS = $(if $(filter -,$(SIGN)),,--timestamp)
+# `make notarize` credentials: a stored profile (xcrun notarytool store-credentials slate ...)
+# or, in CI, NOTARY_ARGS="--apple-id .. --team-id .. --password .."
+NOTARY_ARGS ?= --keychain-profile slate
 APP = mac/build/Slate.app
 mac:
 	cd mac && swift build -c release
@@ -27,6 +32,13 @@ mac:
 	cp mac/.build/release/Slate $(APP)/Contents/MacOS/
 	cp mac/Info.plist $(APP)/Contents/
 	cp -R core mac/glue.js $(APP)/Contents/Resources/
-	codesign --force --sign "$(SIGN)" $(APP)
+	codesign --force --options runtime $(TS) --sign "$(SIGN)" $(APP)
 
-.PHONY: test e2e install mac
+# Needs SIGN to be a Developer ID identity. Leaves a stapled mac/build/Slate.zip.
+notarize: mac
+	ditto -c -k --keepParent $(APP) mac/build/Slate.zip
+	xcrun notarytool submit mac/build/Slate.zip $(NOTARY_ARGS) --wait
+	xcrun stapler staple $(APP)
+	ditto -c -k --keepParent $(APP) mac/build/Slate.zip
+
+.PHONY: test e2e install mac notarize
