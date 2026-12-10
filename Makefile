@@ -34,11 +34,25 @@ mac:
 	cp -R core mac/glue.js $(APP)/Contents/Resources/
 	codesign --force --options runtime $(TS) --sign "$(SIGN)" $(APP)
 
-# Needs SIGN to be a Developer ID identity. Leaves a stapled mac/build/Slate.zip.
+# Needs SIGN to be a Developer ID identity. Notarizes and staples the app, then
+# the drag-to-Applications disk image mac/build/Slate.dmg.
 notarize: mac
 	ditto -c -k --keepParent $(APP) mac/build/Slate.zip
 	xcrun notarytool submit mac/build/Slate.zip $(NOTARY_ARGS) --wait
 	xcrun stapler staple $(APP)
-	ditto -c -k --keepParent $(APP) mac/build/Slate.zip
+	$(MAKE) dmg
+	xcrun notarytool submit $(DMG) $(NOTARY_ARGS) --wait
+	xcrun stapler staple $(DMG)
 
-.PHONY: test e2e install mac notarize
+# Plain hdiutil: the window shows Slate.app next to an Applications alias.
+# ponytail: no custom icon positions/background, add create-dmg if wanted.
+DMG = mac/build/Slate.dmg
+dmg:
+	rm -rf mac/build/dmg $(DMG)
+	mkdir mac/build/dmg
+	cp -R $(APP) mac/build/dmg/
+	ln -s /Applications mac/build/dmg/Applications
+	hdiutil create -volname "Slate Tile" -srcfolder mac/build/dmg -ov -format UDZO $(DMG)
+	codesign --force $(TS) --sign "$(SIGN)" $(DMG)
+
+.PHONY: test e2e install mac notarize dmg

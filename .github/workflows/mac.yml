@@ -43,13 +43,9 @@ jobs:
           NOTARY_ARGS: --apple-id ${{ secrets.APPLE_ID }} --team-id ${{ secrets.APPLE_TEAM_ID }} --password ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           if [ -n "$MAC_CERT_P12" ]; then make notarize SIGN="$SIGN" NOTARY_ARGS="$NOTARY_ARGS"
-          else make mac; fi
-
-      # ditto keeps the bundle's symlinks and signature intact, unlike zip.
-      - name: Package
-        run: ditto -c -k --keepParent mac/build/Slate.app Slate.zip
+          else make mac dmg; fi
 
       - uses: actions/upload-artifact@v7
         with:
           name: Slate-macOS
-          path: Slate.zip
+          path: mac/build/Slate.dmg
