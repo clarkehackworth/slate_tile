@@ -32,6 +32,12 @@ mac:
 	cp mac/.build/release/Slate $(APP)/Contents/MacOS/
 	cp mac/Info.plist $(APP)/Contents/
 	cp -R core mac/glue.js $(APP)/Contents/Resources/
+	rm -rf mac/build/Slate.iconset && mkdir mac/build/Slate.iconset
+	for s in 16 32 128 256 512; do \
+	  sips -z $$s $$s mac/icon.png --out mac/build/Slate.iconset/icon_$${s}x$${s}.png >/dev/null; \
+	  sips -z $$((s*2)) $$((s*2)) mac/icon.png --out mac/build/Slate.iconset/icon_$${s}x$${s}@2x.png >/dev/null; \
+	done
+	iconutil -c icns mac/build/Slate.iconset -o $(APP)/Contents/Resources/Slate.icns
 	codesign --force --options runtime $(TS) --sign "$(SIGN)" $(APP)
 
 # Needs SIGN to be a Developer ID identity. Notarizes and staples the app, then
