@@ -1,7 +1,7 @@
 {
   "uuid": "slate@slate-tile",
   "name": "Slate Tile",
-  "description": "Automatic tiling window manager with Amethyst-style layouts.",
+  "description": "Automatic tiling window manager.",
   "shell-version": ["51"],
   "version-name": "0.2.1",
   "session-modes": ["user", "unlock-dialog"],

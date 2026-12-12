@@ -1,7 +1,7 @@
 # Slate
 
-An automatic tiling window manager with [Amethyst](https://github.com/ianyh/Amethyst)-style
-layouts. The tiling logic is plain JavaScript with no dependencies (`core/`); each
+An automatic tiling window manager for GNOME and macOS, with classic tiling layouts
+(tall, wide, columns, fullscreen, fan and more). The tiling logic is plain JavaScript with no dependencies (`core/`); each
 platform is a thin shell around it.
 
 | Platform | Status |
