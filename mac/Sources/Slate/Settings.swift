@@ -1,6 +1,7 @@
 // Settings live in ~/.config/slate/settings.json beside the layout files, so
 // they can be edited by hand too. Missing keys take their defaults.
 
+#if os(macOS)
 import AppKit
 import Carbon
 import ServiceManagement
@@ -362,3 +363,4 @@ private struct ShortcutField: View {
         Hotkeys.paused = false
     }
 }
+#endif

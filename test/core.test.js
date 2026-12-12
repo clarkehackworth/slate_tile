@@ -132,6 +132,12 @@ test('panes: a layout inside each tile, windows dealt to the panes in turn', () 
     const at = n => double.frames(n, SCREEN, {count: 1, ratio: 0.5}).map(r => [r.x, r.w, r.pane]);
     assert.deepEqual(at(1), [[0, 1920, 0]]);                       // no empty pane
     assert.deepEqual(at(2), [[0, 960, 0], [960, 960, 1]]);
+    // Shrink single: windows all in one pane still leave the other's room.
+    const one = (p, shrink) => double.frames(2, SCREEN, {count: 1, ratio: 0.5}, [p, p], shrink).map(r => [r.x, r.w, r.pane]);
+    assert.deepEqual(one(1, false).map(r => r[1]), [1536, 1536]);
+    assert.deepEqual(one(1, true).map(r => [r[1], r[2]]), [[768, 1], [768, 1]]);
+    assert.ok(one(1, true).every(r => r[0] >= 960));
+    assert.ok(one(0, true).every(r => r[0] + r[1] <= 960));
     // 5 windows: 3 fan out from the left edge, 2 from the right edge.
     assert.deepEqual(at(5), [[0, 640, 0], [1152, 768, 1], [160, 640, 0], [960, 768, 1], [320, 640, 0]]);
     assert.ok(double.stacked);
@@ -387,7 +393,7 @@ test('panes: resizing a window changes the ratio of its own pane', () => {
     slate.reflow();
     // Two columns of 500; each fan's windows are 0.8 of that. 1 3 left, 2 4 right.
     assert.deepEqual([1, 2, 3, 4].map(id => [frame(id).x, frame(id).w]), [[100, 400], [500, 400], [0, 400], [600, 400]]);
-    slate.resized(1, {...frame(1), w: 300});            // the left fan's main window, 100 narrower
+    slate.resized(1, {...frame(1), x: 200, w: 300});    // the left fan's main window, 100 narrower
     slate.reflow();
     assert.deepEqual([1, 2, 3, 4].map(id => [frame(id).x, frame(id).w]), [[200, 300], [500, 400], [0, 300], [600, 400]]);
     slate.resized(4, {...frame(4), w: 450});            // a window behind in the right fan
@@ -399,6 +405,16 @@ test('panes: resizing a window changes the ratio of its own pane', () => {
     slate.command('expand-main');
     assert.deepEqual([frame(1).w, frame(2).w], [330, 405]);
     assert.deepEqual(JSON.parse(JSON.stringify(slate.monitors)).mon0.spaces[0].states.dual.panes[0].ratio.toFixed(2), '0.60');
+    // An edge on the boundary between the panes moves that boundary.
+    slate.command('shrink-main');                       // back to 500 | 500
+    assert.equal(frame(2).x, 500);
+    slate.resized(2, {...frame(2), x: 400, w: frame(2).w + 100});
+    slate.reflow();
+    assert.equal(slate._group(0, 0).state.ratio.toFixed(2), '0.40');
+    assert.equal(frame(2).x, 400);
+    slate.resized(1, {...frame(1), w: frame(1).w + 50});   // the left fan's edge on the boundary
+    slate.reflow();
+    assert.equal(slate._group(0, 0).state.ratio.toFixed(2), '0.45');
 });
 
 test('by default a monitor uses one layout on every space', () => {

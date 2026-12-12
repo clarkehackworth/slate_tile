@@ -2,6 +2,7 @@
 // extra permission and still works. Shortcuts use the GNOME accelerator syntax
 // ("<Shift><Alt>space") so both platforms read the same way; Alt is Option.
 
+#if os(macOS)
 import AppKit
 import Carbon
 
@@ -119,3 +120,4 @@ enum Hotkeys {
         return (UInt32(code), UInt32(mods))
     }
 }
+#endif

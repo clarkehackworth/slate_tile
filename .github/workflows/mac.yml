@@ -22,6 +22,9 @@ jobs:
       - name: Test core
         run: node --test
 
+      - name: Test mac
+        run: cd mac && swift test
+
       - name: Import signing certificate
         if: env.MAC_CERT_P12 != ''
         env:

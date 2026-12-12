@@ -192,7 +192,11 @@ export function makeLayout(def) {
 // state.panes[index] and starting as the file gives them; paneState() finds
 // it for a rect's `pane`, making it if need be. A mouse resize changes the
 // pane's ratio (rects keep their pane's `axis` tag, with `area` the pane's
-// rect to measure against).
+// rect to measure against); `outer` is the pane's own rect from the outer
+// layout, so dragging an edge that lies on the boundary between panes moves
+// that boundary instead.
+// ponytail: `outer` is the outermost layout's; a boundary between panes of a
+// pane nested deeper can't be dragged.
 // ponytail: the keys (shrink/expand-main, increase/decrease-main) and only
 // they change the outer layout; a pane's count has no command.
 function nested(outer, def) {
@@ -206,7 +210,7 @@ function nested(outer, def) {
     return {
         ...outer,
         stacked: panes.some(pane => pane.stacked),
-        frames(n, frame, state, assign) {
+        frames(n, frame, state, assign, shrinkSingle) {
             const at = Array.from({length: n}, (_, i) => panes[assign?.[i]] ? assign[i] : undefined);
             const sizes = panes.map((_, p) => at.filter(q => q === p).length);
             at.forEach((p, i) => {
@@ -214,12 +218,18 @@ function nested(outer, def) {
                     sizes[at[i] = sizes.indexOf(Math.min(...sizes))]++;
             });
             const used = sizes.map((size, p) => size ? p : -1).filter(p => p >= 0);
+            // Shrink single: all windows in one pane still leave room for
+            // another, as if it held a window too.
+            if (shrinkSingle && used.length === 1)
+                used.splice(used[0] ? 0 : 1, 0, used[0] ? 0 : 1);
             const regions = outer.frames(used.length, frame, state);
             if (!regions)
                 return null;
             const inner = {};
             const area = {};
             used.forEach((p, j) => {
+                if (!sizes[p])
+                    return;
                 const {x, y, w, h} = regions[j];
                 area[p] = {x, y, w, h};
                 inner[p] = panes[p].frames(sizes[p], area[p], state.panes?.[p] ?? {count: panes[p].count, ratio: panes[p].ratio});
@@ -227,7 +237,7 @@ function nested(outer, def) {
             return at.map(p => {
                 const r = inner[p].shift();
                 return {...r, stacked: r.stacked ?? panes[p].stacked, area: r.area ?? area[p],
-                    pane: r.pane === undefined ? p : `${p}.${r.pane}`};
+                    pane: r.pane === undefined ? p : `${p}.${r.pane}`, outer: regions[used.indexOf(p)]};
             });
         },
         paneState(state, path) {

@@ -78,13 +78,8 @@ function layoutOptions() {
     }));
 }
 
-// The layout of the screen the next command would act on, for the tray menu's checkmark.
 function currentLayout() {
-    const p = slate.platform;
-    const id = p.focusedWindow();
-    const w = id !== null && p.window(id);
-    const screen = w ? w.screen : p.currentScreen();
-    return slate._group(screen, w ? w.space : p.activeSpace(screen)).layoutKey ?? null;
+    return slate.currentLayout();
 }
 
 // --- for the settings window's Workspaces tab ---

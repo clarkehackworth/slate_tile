@@ -120,6 +120,11 @@ try {
 }
 await expectFrames('closing the windows empties the screen', {});
 
+await command('menu');
+await sleep(600);
+assert.deepEqual(state().menu, ['Tiling', '-', 'Tall', 'Wide', 'Fullscreen', 'Column', 'Big Tall', 'Fan Right', '-', 'Re-tile', 'Settings…']);
+console.log('ok - panel menu lists the layouts');
+
 const errors = readFileSync(`${dir}/shell.log`, 'utf8').split('\n').filter(line => /JS ERROR|probe command/.test(line));
 assert.deepEqual(errors, [], 'no JavaScript errors in the shell log');
 console.log('ok - no JavaScript errors in the shell');

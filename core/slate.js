@@ -108,6 +108,8 @@ export class Slate {
     resized(id, frame) {
         const group = this._groupOf(id);
         const a = group?.assignments?.find(other => other.id === id);
+        if (a && this._resizedOuter(group, a, frame))
+            return;
         if (!a?.rect.axis)
             return;
         const dim = a.rect.axis === 'x' ? 'w' : 'h';
@@ -116,6 +118,25 @@ export class Slate {
         const state = nested ? group.layout.paneState(group.state, a.rect.pane) : group.state;
         const delta = (frame[dim] - a.frame[dim]) * (a.rect.span ?? 1) / (nested ? a.rect.area : group.area)[dim];
         state.ratio = clamp(state.ratio + (a.rect.main ? delta : -delta), 0.1, 0.9);
+    }
+
+    // In a nested layout, a window edge dragged on the boundary between the
+    // outer layout's panes moves that boundary. True if it did.
+    _resizedOuter(group, a, frame) {
+        const o = a.rect.outer;
+        if (!o?.axis)
+            return false;
+        const [pos, dim] = o.axis === 'x' ? ['x', 'w'] : ['y', 'h'];
+        const end = r => r[pos] + r[dim];
+        // The window's tile touches the boundary on that side, the boundary
+        // isn't the screen edge, and that edge of the window moved.
+        const lo = a.rect[pos] === o[pos] && o[pos] > group.area[pos] && frame[pos] !== a.frame[pos];
+        const hi = end(a.rect) === end(o) && end(o) < end(group.area) && end(frame) !== end(a.frame);
+        if (!lo && !hi)
+            return false;
+        const delta = (frame[dim] - a.frame[dim]) * (o.span ?? 1) / group.area[dim];
+        group.state.ratio = clamp(group.state.ratio + (o.main ? delta : -delta), 0.1, 0.9);
+        return true;
     }
 
     reflow() {
@@ -263,7 +284,7 @@ export class Slate {
         const half = Math.floor(this.config.margin / 2);
         const area = inset(s.frame, half);
         const shrink = monitor.shrinkSingle && ids.length === 1 ? 2 : ids.length;
-        const rects = layout?.frames(shrink, area, state, ids.map(id => this.paneOf.get(id)))?.slice(0, ids.length);
+        const rects = layout?.frames(shrink, area, state, ids.map(id => this.paneOf.get(id)), !!monitor.shrinkSingle)?.slice(0, ids.length);
         const assignments = rects?.map((rect, n) => {
             // Where a nested layout put the window is where it stays.
             // ponytail: only the outermost pane is remembered; a nested
@@ -317,6 +338,15 @@ export class Slate {
         const frame = this.platform.window(id)?.frame;
         if (this.config.mouseFollowsFocus && frame)
             this.platform.warpPointer({x: frame.x + frame.w / 2, y: frame.y + frame.h / 2});
+    }
+
+    // The layout of the screen the next command would act on, for the tray menu's checkmark.
+    currentLayout() {
+        const p = this.platform;
+        const id = p.focusedWindow();
+        const w = id !== null && p.window(id);
+        const screen = w ? w.screen : p.currentScreen();
+        return this._group(screen, w ? w.space : p.activeSpace(screen)).layoutKey ?? null;
     }
 
     _showLayout(screen, layoutKey) {

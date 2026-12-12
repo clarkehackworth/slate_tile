@@ -1,6 +1,7 @@
 // Menu bar app: a tray icon with a menu, a settings window, and the tiler
 // itself once macOS grants Accessibility access.
 
+#if os(macOS)
 import AppKit
 import SwiftUI
 
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var platform: Platform?
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
+    private var update: Updater.Release?
 
     func applicationDidFinishLaunching(_: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -39,6 +41,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 timer.invalidate()
                 self?.start()
             }
+        }
+        checkForUpdate()
+    }
+
+    private func checkForUpdate() {
+        Updater.check { [weak self] release in
+            self?.update = release
+            self?.statusItem.button?.image = NSImage(systemSymbolName: "rectangle.split.2x1.fill", accessibilityDescription: "Slate Tile (update available)")
+            Updater.prompt(release)
         }
     }
 
@@ -85,6 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             })
         }
         menu.addItem(.separator())
+        if let update {
+            menu.addItem(ActionItem("Update Available: v\(update.version)…") { Updater.prompt(update) })
+        }
         menu.addItem(ActionItem("Settings…", key: ",") { [weak self] in self?.openSettings() })
         menu.addItem(ActionItem("Quit Slate Tile", key: "q") { NSApp.terminate(nil) })
     }
@@ -107,3 +121,6 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
+#else
+print("Slate Tile is macOS-only; on Linux this build just type-checks the portable code.")
+#endif

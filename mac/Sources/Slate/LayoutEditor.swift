@@ -3,6 +3,7 @@
 // The definition stays the JSON dictionary it is on disk; what the form offers
 // and what the preview draws both come from core, through mac/glue.js.
 
+#if os(macOS)
 import AppKit
 import SwiftUI
 
@@ -296,3 +297,4 @@ struct LayoutEditorView: View {
         }
     }
 }
+#endif

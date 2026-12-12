@@ -6,9 +6,13 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import {layoutSvg} from './core/layouts.js';
 import {COMMANDS, Slate} from './core/slate.js';
 import {loadLayouts, userLayoutDir} from './files.js';
 
@@ -76,6 +80,12 @@ export default class SlateExtension extends Extension {
 
         for (const actor of global.get_window_actors())
             this._track(actor.meta_window, false);
+
+        this._indicator = new PanelMenu.Button(0.0, this.metadata.name);
+        this._indicator.add_child(new St.Icon({icon_name: 'view-grid-symbolic', style_class: 'system-status-icon'}));
+        this._indicator.menu.connect('open-state-changed', (_menu, open) => open && this._fillMenu());
+        Main.panel.addToStatusArea(this.uuid, this._indicator);
+        this._fillMenu(); // an empty menu won't open
     }
 
     disable() {
@@ -84,6 +94,7 @@ export default class SlateExtension extends Extension {
         // Keybindings are ActionMode.NORMAL, so they are inert while locked.
         for (const name of COMMANDS)
             Main.wm.removeKeybinding(name);
+        this._indicator.destroy();
         if (this._reflowId)
             GLib.source_remove(this._reflowId);
         this._layoutDir.cancel();
@@ -91,7 +102,7 @@ export default class SlateExtension extends Extension {
             object.disconnect(id);
         for (const {win, handlers} of this._windows.values())
             handlers.forEach(id => win.disconnect(id));
-        this._settings = this._windows = this._signals = this._slate = this._layoutDir = this._layouts = null;
+        this._settings = this._windows = this._signals = this._slate = this._layoutDir = this._layouts = this._indicator = null;
         this._reflowId = 0;
     }
 
@@ -177,6 +188,30 @@ export default class SlateExtension extends Extension {
     }
 
     // --- internals ---
+
+    // Rebuilt on every open, like the mac tray menu, so it shows the focused screen's layout.
+    _fillMenu() {
+        const menu = this._indicator.menu;
+        menu.removeAll();
+        const add = (item, run) => {
+            item.connect('activate', run);
+            menu.addMenuItem(item);
+        };
+        add(new PopupMenu.PopupSwitchMenuItem('Tiling', this._slate.enabled), () => this.command('toggle-tiling'));
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        const current = this._slate.currentLayout();
+        // Only cycle layouts: core ignores select-<layout> for the rest.
+        for (const key of this._slate._layoutKeys()) {
+            const layout = this._layouts[key];
+            const icon = new Gio.BytesIcon({bytes: new GLib.Bytes(new TextEncoder().encode(layoutSvg(layout)))});
+            const item = new PopupMenu.PopupImageMenuItem(layout.name, icon);
+            item.setOrnament(key === current ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+            add(item, () => this.command(`select-${key}-layout`));
+        }
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        add(new PopupMenu.PopupMenuItem('Re-tile'), () => this.command('reflow'));
+        add(new PopupMenu.PopupMenuItem('Settings…'), () => this.openPreferences());
+    }
 
     _config() {
         const s = this._settings;

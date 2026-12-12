@@ -6,6 +6,7 @@
 // Coordinates are the Accessibility API's: origin at the top left of the main
 // screen, y growing down. NSScreen's (bottom left, y up) are converted on the way in.
 
+#if os(macOS)
 import AppKit
 import JavaScriptCore
 import SwiftUI
@@ -650,3 +651,4 @@ extension String.StringInterpolation {
         appendLiteral(String(data: data, encoding: .utf8)!)
     }
 }
+#endif
