@@ -7,7 +7,7 @@ export const userLayoutDir = () => GLib.build_filenamev([GLib.get_user_config_di
 export const builtinLayoutDir = extensionDir => `${extensionDir}/core/layouts`;
 
 // key (file name without .json) -> layout, each tagged with the file it came
-// from. Files in the user directory replace built-ins of the same name.
+// from and the definition in it. Files in the user directory replace built-ins of the same name.
 export function loadLayouts(extensionDir) {
     const layouts = {};
     for (const dir of [builtinLayoutDir(extensionDir), userLayoutDir()]) {
@@ -25,7 +25,8 @@ export function loadLayouts(extensionDir) {
             const file = `${dir}/${name}`;
             try {
                 const [, bytes] = GLib.file_get_contents(file);
-                layouts[name.slice(0, -5)] = {...makeLayout(JSON.parse(new TextDecoder().decode(bytes))), file};
+                const def = JSON.parse(new TextDecoder().decode(bytes));
+                layouts[name.slice(0, -5)] = {...makeLayout(def), file, def};
             } catch (e) {
                 console.warn(`Slate: skipping layout ${file}: ${e.message}`);
             }

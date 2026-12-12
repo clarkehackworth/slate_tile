@@ -1,7 +1,8 @@
 // Test-only: lets the e2e script see and drive a headless shell through files,
 // since nothing outside gnome-shell can read window frames on Wayland.
-//   $SLATE_PROBE/state.json  window frames, rewritten twice a second
-//   $SLATE_PROBE/command     a Slate command name to run, consumed when read
+//   $SLATE_PROBE/state.json  window frames from the bottom of the stack up, rewritten twice a second
+//   $SLATE_PROBE/command     a Slate command name to run, or "activate <window title>";
+//                            consumed when read
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -16,7 +17,11 @@ export default class Probe extends Extension {
             try {
                 const [, bytes] = command.load_contents(null);
                 command.delete(null);
-                slate.command(new TextDecoder().decode(bytes).trim());
+                const name = new TextDecoder().decode(bytes).trim();
+                if (name.startsWith('activate '))
+                    Main.activateWindow(global.get_window_actors().map(a => a.meta_window).find(w => w.title === name.slice(9)));
+                else
+                    slate.command(name);
             } catch (e) {
                 if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
                     logError(e, 'probe command');

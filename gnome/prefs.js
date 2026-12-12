@@ -5,6 +5,7 @@ import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {layoutSvg} from './core/layouts.js';
+import {editLayout} from './editor.js';
 import {builtinLayoutDir, loadLayouts, userLayoutDir} from './files.js';
 
 const icon = (layout, size = 48) => new Gtk.Image({
@@ -105,6 +106,9 @@ export default class SlatePreferences extends ExtensionPreferences {
             description: 'Switched-on layouts are the ones Shift+Alt+Space cycles through, in this order.',
         });
         page.add(list);
+        const create = new Gtk.Button({label: 'New layout', valign: Gtk.Align.CENTER});
+        create.connect('clicked', () => editLayout(window, {name: '', type: 'paned'}, null, Object.keys(this._layouts)));
+        list.header_suffix = create;
 
         let rows = [];
         const fill = () => {
@@ -131,6 +135,13 @@ export default class SlatePreferences extends ExtensionPreferences {
                     move('go-up-symbolic', 'Earlier in the cycle', i - 1);
                     move('go-down-symbolic', 'Later in the cycle', i + 1);
                 }
+                // Your own layouts are edited in place; a built-in is copied first.
+                const mine = layout.file.startsWith(`${userLayoutDir()}/`);
+                const edit = new Gtk.Button({icon_name: mine ? 'document-edit-symbolic' : 'edit-copy-symbolic',
+                    tooltip_text: mine ? 'Edit' : 'Copy and edit', valign: Gtk.Align.CENTER, css_classes: ['flat']});
+                edit.connect('clicked', () => editLayout(window, mine ? layout.def : {...layout.def, name: `${layout.name} copy`},
+                    mine ? layout.file : null, Object.keys(this._layouts)));
+                row.add_suffix(edit);
                 const toggle = new Gtk.Switch({active: i >= 0, valign: Gtk.Align.CENTER});
                 toggle.connect('notify::active', () => settings.set_strv('layouts',
                     toggle.active ? [...cycle, key] : cycle.filter(k => k !== key)));
@@ -145,10 +156,10 @@ export default class SlatePreferences extends ExtensionPreferences {
 
         const files = new Adw.PreferencesGroup({
             title: 'Layout files',
-            description: 'Each layout is a JSON file, e.g. big-tall.json:\n' +
+            description: 'New layout and the edit buttons above write these for you. Each layout is a JSON file, e.g. big-tall.json:\n' +
                 '{"name": "Big Tall", "type": "paned", "axis": "x", "ratio": 0.66}\n' +
                 'Types: paned (options axis, main, sec: "x" or "y"; mainLast, reverseSec: true), ' +
-                'two-pane (mainLast), three-column (mainColumn: left, middle or right), fullscreen, floating. ' +
+                'two-pane (mainLast), three-column (mainColumn: left, middle or right), fan (mainLast, peek), fullscreen, floating. ' +
                 'count and ratio set the starting main pane. A file named like a built-in replaces it.',
         });
         page.add(files);

@@ -9,6 +9,7 @@
 //   window(id)           -> {screen, space, frame, tileable} | null
 //   focusedWindow()      -> id | null
 //   setFrame(id, rect), focus(id), moveToScreen(id, screen)
+//   restack(ids)         put these overlapping windows in this order, first on top
 //   warpPointer({x, y}), showMessage(text, screen, svgIcon)
 //
 // The platform reports changes with add/remove/focused/dragEnded/resized and
@@ -16,6 +17,7 @@
 //
 // `monitors` is the state worth saving between sessions:
 //   {[screen key]: {name, layout, spaces: {[space]: {layout, states: {[layout]: {count, ratio}}}}}}
+//   (a nested layout's state also has panes: {[index]: {count, ratio}}, see layouts.js)
 //   sameForAll: unless false, every space on the monitor uses the monitor's layout.
 //   shrinkSingle: if true, a lone window gets the main pane of a two-window layout.
 // A space with no layout of its own uses its monitor's, then the first in the cycle.
@@ -52,6 +54,7 @@ export class Slate {
         this.enabled = true;
         this.order = [];              // every managed window id, in tiling order
         this.floating = new Set();
+        this.paneOf = new Map();      // window id -> its pane in a nested layout
         this.monitors = {};
         this.lastFocused = new Map(); // "screen:space" -> window id
     }
@@ -68,20 +71,35 @@ export class Slate {
     remove(id) {
         this.order = this.order.filter(other => other !== id);
         this.floating.delete(id);
+        this.paneOf.delete(id);
     }
 
     focused(id) {
         const w = this.platform.window(id);
-        if (w)
-            this.lastFocused.set(`${w.screen}:${w.space}`, id);
+        if (!w)
+            return;
+        this.lastFocused.set(`${w.screen}:${w.space}`, id);
+        // In a stacked layout the focused window is pulled out and put on top;
+        // the rest keep their order.
+        const stack = this._stack(this._group(w.screen, w.space), id);
+        if (stack && stack.indexOf(id) > 0)
+            this._arrange(stack, [id, ...stack.filter(other => other !== id)]);
     }
 
     // A window was dropped at `point`: trade places with the tile under it.
+    // In a nested layout, dropped on another pane it joins that pane instead,
+    // where the window it was dropped on is.
     dragEnded(id, point) {
         const group = this._groupOf(id);
         const target = group?.assignments?.find(a => a.id !== id && contains(a.rect, point));
-        if (target)
-            this._swap(id, target.id);
+        if (!target)
+            return;
+        const to = this.paneOf.get(target.id);
+        if (target.rect.pane === undefined || to === this.paneOf.get(id))
+            return this._swap(id, target.id);
+        this.paneOf.set(id, to);
+        this.order = this.order.filter(other => other !== id);
+        this.order.splice(this.order.indexOf(target.id), 0, id);
     }
 
     // The user resized a tiled window to `frame`: move the pane boundary by as much
@@ -93,8 +111,11 @@ export class Slate {
         if (!a?.rect.axis)
             return;
         const dim = a.rect.axis === 'x' ? 'w' : 'h';
-        const delta = (frame[dim] - a.frame[dim]) * (a.rect.span ?? 1) / group.area[dim];
-        group.state.ratio = clamp(group.state.ratio + (a.rect.main ? delta : -delta), 0.1, 0.9);
+        // In a nested layout it is the window's own pane that is resized.
+        const nested = a.rect.pane !== undefined;
+        const state = nested ? group.layout.paneState(group.state, a.rect.pane) : group.state;
+        const delta = (frame[dim] - a.frame[dim]) * (a.rect.span ?? 1) / (nested ? a.rect.area : group.area)[dim];
+        state.ratio = clamp(state.ratio + (a.rect.main ? delta : -delta), 0.1, 0.9);
     }
 
     reflow() {
@@ -111,8 +132,11 @@ export class Slate {
                 groups.set(`${w.screen}:${w.space}`, w);
         }
         for (const {screen, space} of groups.values()) {
-            for (const {id, frame} of this._group(screen, space).assignments ?? [])
+            const group = this._group(screen, space);
+            for (const {id, frame} of group.assignments ?? [])
                 this.platform.setFrame(id, frame);
+            if (group.stacked && group.ids.length > 1)
+                this.platform.restack(group.ids);
         }
     }
 
@@ -150,11 +174,27 @@ export class Slate {
         } else if (name === 'increase-main' || name === 'decrease-main') {
             state.count = Math.max(1, state.count + (name === 'increase-main' ? 1 : -1));
         } else if (name === 'focus-cw' || name === 'focus-ccw') {
-            if (ids.length)
-                this._focus(i < 0 ? ids[0] : ids[mod(i + dir, ids.length)]);
+            if (ids.length) {
+                // Stacked, focusing a window brings it to the top, which pages
+                // backward by itself; forward, the top window has to go to the
+                // bottom or the top two would just trade places for ever.
+                // A stack is paged through on its own: in a nested layout
+                // that is the focused window's pane, not the whole screen.
+                const stack = this._stack(group, focused);
+                const ring = stack ?? ids;
+                const j = ring.indexOf(focused);
+                if (stack && j === 0 && dir > 0)
+                    this._arrange(stack, [...stack.slice(1), stack[0]]);
+                this._focus(j < 0 ? ids[0] : ring[mod(j + dir, ring.length)]);
+            }
         } else if (name === 'focus-main') {
+            // The first window of each pane; a layout that isn't nested has
+            // one. From one of them, go on to the next pane's.
+            const seen = new Set();
+            const mains = (group.assignments ?? []).filter(a => !seen.has(a.rect.pane) && seen.add(a.rect.pane)).map(a => a.id);
+            const t = mains.indexOf(focused);
             if (ids.length)
-                this._focus(ids[0]);
+                this._focus(mains[t + 1] ?? ids[0]);
         } else if (name === 'swap-cw' || name === 'swap-ccw') {
             if (i >= 0)
                 this._swap(focused, ids[mod(i + dir, ids.length)]);
@@ -223,12 +263,25 @@ export class Slate {
         const half = Math.floor(this.config.margin / 2);
         const area = inset(s.frame, half);
         const shrink = monitor.shrinkSingle && ids.length === 1 ? 2 : ids.length;
-        const rects = layout?.frames(shrink, area, state)?.slice(0, ids.length);
+        const rects = layout?.frames(shrink, area, state, ids.map(id => this.paneOf.get(id)))?.slice(0, ids.length);
         const assignments = rects?.map((rect, n) => {
+            // Where a nested layout put the window is where it stays.
+            // ponytail: only the outermost pane is remembered; a nested
+            // layout inside a pane deals its windows out afresh each time.
+            if (rect.pane !== undefined)
+                this.paneOf.set(ids[n], +`${rect.pane}`.split('.')[0]);
             const {x, y, w, h} = inset(rect, half);
             return {id: ids[n], rect, frame: {x, y, w, h}};
         });
-        return {key, monitor, space, state, layoutKey, ids, area, assignments};
+        return {key, monitor, space, state, layout, layoutKey, stacked: !!layout?.stacked, ids, area, assignments};
+    }
+
+    // The windows stacked with `id`, top first, or null if it isn't in a stack.
+    _stack(group, id) {
+        const a = group.assignments?.find(other => other.id === id);
+        if (!a || !(a.rect.stacked ?? group.stacked))
+            return null;
+        return group.assignments.filter(other => other.rect.pane === a.rect.pane).map(other => other.id);
     }
 
     _groupOf(id) {
@@ -239,8 +292,24 @@ export class Slate {
     _swap(a, b) {
         const i = this.order.indexOf(a);
         const j = this.order.indexOf(b);
-        if (i >= 0 && j >= 0)
-            [this.order[i], this.order[j]] = [b, a];
+        if (i < 0 || j < 0)
+            return;
+        [this.order[i], this.order[j]] = [b, a];
+        // Trading places means trading panes too.
+        const [pa, pb] = [this.paneOf.get(a), this.paneOf.get(b)];
+        for (const [id, pane] of [[a, pb], [b, pa]]) {
+            if (pane === undefined)
+                this.paneOf.delete(id);
+            else
+                this.paneOf.set(id, pane);
+        }
+    }
+
+    // Reorders one group's windows (`ids`, in tiling order) to `next` without
+    // disturbing where other groups' windows sit in `order`.
+    _arrange(ids, next) {
+        const slots = ids.map(id => this.order.indexOf(id));
+        slots.forEach((slot, n) => (this.order[slot] = next[n]));
     }
 
     _focus(id) {

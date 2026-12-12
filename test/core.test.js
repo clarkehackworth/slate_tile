@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {BUILTIN, layoutSvg, makeLayout} from '../core/layouts.js';
+import {BUILTIN, OPTIONS, fileKey, layoutSvg, makeLayout} from '../core/layouts.js';
 import {COMMANDS, Slate} from '../core/slate.js';
 
 const DIR = new URL('../core/layouts/', import.meta.url);
@@ -80,6 +80,74 @@ test('three column layouts place the main column and never overlap', () => {
     }
 });
 
+test('fan gives every window the main width, each one step further out', () => {
+    const xw = key => LAYOUTS[key].frames(3, SCREEN, {count: 1, ratio: 0.8}).map(r => [r.x, r.y, r.w, r.h]);
+    assert.deepEqual(xw('fan-right'), [[384, 30, 1536, 1050], [192, 51, 1536, 1008], [0, 72, 1536, 966]]);
+    assert.deepEqual(xw('fan'), [[0, 30, 1536, 1050], [192, 51, 1536, 1008], [384, 72, 1536, 966]]);
+    assert.deepEqual(xw('fan-top'), [[0, 30, 1920, 840], [38, 135, 1844, 840], [77, 240, 1766, 840]]);
+    assert.deepEqual(xw('fan-bottom'), [[0, 240, 1920, 840], [38, 135, 1844, 840], [77, 30, 1766, 840]]);
+    assert.equal(LAYOUTS['fan-top'].frames(2, SCREEN, {count: 1, ratio: 0.8})[1].axis, 'y');
+    assert.deepEqual(LAYOUTS['fan-right'].frames(1, SCREEN, {count: 1, ratio: 0.8}), [{...SCREEN, main: true, axis: undefined, span: 1}]);
+    assert.equal(LAYOUTS['fan-right'].ratio, 0.8);
+    // Left out of the file, a fan's ratio is 0.8 (any other layout's 0.5), in a pane too.
+    assert.equal(makeLayout({name: 'x', type: 'fan'}).ratio, 0.8);
+    assert.deepEqual(makeLayout({name: 'x', type: 'two-pane', panes: [{type: 'fan', mainLast: true}, {type: 'fan'}]})
+        .frames(4, SCREEN, {count: 1, ratio: 0.5}).map(r => [r.x, r.w]), [[192, 768], [960, 768], [0, 768], [1152, 768]]);
+    // The main window is drawn last in the icon, on top.
+    assert.match(layoutSvg(LAYOUTS.fan), /#9a9996.*#9a9996.*#3584e4/);
+});
+
+test('fan with taper makes each window behind shorter', () => {
+    const yh = (def, n = 3) => makeLayout({name: 'x', type: 'fan', ...def}).frames(n, SCREEN, {count: 1, ratio: 0.8}).map(r => [r.y, r.h]);
+    assert.deepEqual(yh({taper: 'none'}), [[30, 1050], [30, 1050], [30, 1050]]);
+    assert.deepEqual(yh({taper: 'top', taperStep: 0.1}), [[30, 1050], [135, 945], [240, 840]]);
+    assert.deepEqual(yh({taper: 'bottom', taperStep: 0.1}), [[30, 1050], [30, 945], [30, 840]]);
+    assert.deepEqual(yh({taper: 'both'}), [[30, 1050], [83, 944], [135, 840]]);   // 0.05 a layer unless set
+    assert.deepEqual(yh({taper: 'both', taperStep: 0}), [[30, 1050], [30, 1050], [30, 1050]]);
+    // A deep stack stops getting shorter at 0.3 of the height an edge.
+    assert.deepEqual(yh({taper: 'both', taperStep: 0.2}, 4).slice(2), [[345, 420], [345, 420]]);
+    // Down the screen it is the left and right edges that move in.
+    assert.deepEqual(makeLayout({name: 'x', type: 'fan', axis: 'y', taper: 'top', taperStep: 0.1})
+        .frames(2, SCREEN, {count: 1, ratio: 0.8}).map(r => [r.x, r.w, r.h]), [[0, 1920, 840], [192, 1728, 840]]);
+    assert.throws(() => makeLayout({name: 'x', type: 'fan', taper: 'left'}), /taper/);
+    assert.throws(() => makeLayout({name: 'x', type: 'fan', taperStep: 2}), /taperStep/);
+});
+
+test('fan with peek shows a fixed share of each window and still fills the screen', () => {
+    const peek = makeLayout({name: 'Fan Peek', type: 'fan', mainLast: true, peek: 0.1});
+    for (const [n, w] of [[1, 1920], [2, 1745], [3, 1600], [6, 1280]]) {
+        const rects = peek.frames(n, SCREEN, {count: 1, ratio: 0.5});
+        assert.ok(rects.every(r => r.w === w && r.axis === undefined), `n=${n}`);
+        assert.equal(rects[0].x + w, 1920, `n=${n}: main window against the right edge`);
+        assert.equal(rects.at(-1).x, 0, `n=${n}: last window against the left edge`);
+    }
+    assert.deepEqual(peek.frames(3, SCREEN, {count: 1, ratio: 0.5}).map(r => r.x), [320, 160, 0]);
+    assert.throws(() => makeLayout({name: 'x', type: 'fan', peek: 0}), /peek/);
+    assert.throws(() => makeLayout({name: 'x', type: 'fan', peek: '10%'}), /peek/);
+});
+
+test('panes: a layout inside each tile, windows dealt to the panes in turn', () => {
+    const def = {name: 'Double Fan', type: 'paned', panes: [{type: 'fan', peek: 0.25}, {type: 'fan', peek: 0.25, mainLast: true}]};
+    const double = makeLayout(def);
+    const at = n => double.frames(n, SCREEN, {count: 1, ratio: 0.5}).map(r => [r.x, r.w, r.pane]);
+    assert.deepEqual(at(1), [[0, 1920, 0]]);                       // no empty pane
+    assert.deepEqual(at(2), [[0, 960, 0], [960, 960, 1]]);
+    // 5 windows: 3 fan out from the left edge, 2 from the right edge.
+    assert.deepEqual(at(5), [[0, 640, 0], [1152, 768, 1], [160, 640, 0], [960, 768, 1], [320, 640, 0]]);
+    assert.ok(double.stacked);
+    assert.ok(double.frames(3, SCREEN, {count: 1, ratio: 0.5}).every(r => r.stacked && r.axis === undefined));   // peek: no ratio
+    assert.match(layoutSvg(double), /^<svg/);
+    // The outer ratio moves the boundary between the panes.
+    assert.deepEqual(double.frames(2, SCREEN, {count: 1, ratio: 0.75}).map(r => r.w), [1440, 480]);
+    // Panes nest, and a pane that isn't a fan isn't stacked.
+    const deep = makeLayout({name: 'x', type: 'paned', panes: [{type: 'paned'}, def]});
+    assert.deepEqual(deep.frames(5, SCREEN, {count: 1, ratio: 0.5}).map(r => [r.pane, r.stacked]),
+        [[0, false], ['1.0', true], [0, false], ['1.1', true], [0, false]]);
+    assert.throws(() => makeLayout({...def, panes: [{type: 'fan'}]}), /panes/);
+    assert.throws(() => makeLayout({...def, panes: [{type: 'fan'}, {type: 'floating'}]}), /floating/);
+    assert.throws(() => makeLayout({...def, panes: [{type: 'fan'}, {type: 'spiral'}]}), /type/);
+});
+
 test('fullscreen and floating', () => {
     assert.deepEqual(LAYOUTS.fullscreen.frames(2, SCREEN, {}), [SCREEN, SCREEN]);
     assert.equal(LAYOUTS.floating.frames(2, SCREEN, {}), null);
@@ -100,6 +168,33 @@ test('layout files can set the starting split, and bad ones are rejected', () =>
     assert.throws(() => makeLayout(null));
 });
 
+test('OPTIONS lists every type, and every choice in it makes a layout', () => {
+    const types = makeLayoutError().match(/\((.*)\)/)[1].split(', ');
+    assert.deepEqual(Object.keys(OPTIONS), types);
+    for (const [type, options] of Object.entries(OPTIONS)) {
+        for (const [key, [label, kind]] of Object.entries(options)) {
+            assert.ok(label);
+            const values = typeof kind === 'object' ? Object.keys(kind) : {bool: [true], ratio: [0.3], count: [2], fraction: [0.2], share: [0, 0.1]}[kind];
+            for (const value of values)
+                assert.ok(makeLayout({name: 'x', type, [key]: value}).frames(3, SCREEN, {count: 1, ratio: 0.5}), `${type} ${key}`);
+        }
+    }
+});
+
+test('fileKey never names an existing layout', () => {
+    assert.equal(fileKey('  Big Tall! ', []), 'big-tall');
+    assert.equal(fileKey('Tall', ['tall', 'tall-2']), 'tall-3');
+    assert.equal(fileKey('???', ['layout']), 'layout-2');
+});
+
+function makeLayoutError() {
+    try {
+        makeLayout({name: 'x'});
+    } catch (e) {
+        return e.message;
+    }
+}
+
 // A window system that lives in a couple of Maps.
 function fake(windowCount = 3, screens = [{id: 0, frame: {x: 0, y: 0, w: 1000, h: 800}}]) {
     const p = {
@@ -114,6 +209,7 @@ function fake(windowCount = 3, screens = [{id: 0, frame: {x: 0, y: 0, w: 1000, h
         focusedWindow: () => p.focus_,
         setFrame: (id, frame) => (p.windows.get(id).frame = frame),
         focus: id => (p.focus_ = id),
+        restack: ids => (p.stacking = [...ids]),
         moveToScreen: (id, screen) => (p.windows.get(id).screen = screen),
         warpPointer: point => (p.pointer = point),
         showMessage: text => p.messages.push(text),
@@ -164,6 +260,145 @@ test('focus and swap commands walk the tiling order', () => {
     assert.deepEqual(slate.order, [2, 3, 1]);
     slate.command('focus-main');
     assert.equal(p.focus_, 2);
+});
+
+test('fan: the focused window is pulled to the top, the rest keep their order', () => {
+    const {p, slate, frame} = fake(4);
+    slate.config.layouts = ['fan-right'];
+    slate.add(9);                           // a window in another space stays where it is in the order
+    p.windows.set(9, {screen: 0, space: 1, tileable: true, frame: {}});
+    slate.order = [1, 9, 2, 3, 4];
+    slate.reflow();
+    assert.deepEqual([1, 2, 3, 4].map(id => frame(id).x), [200, 133, 67, 0]);
+    assert.deepEqual(p.stacking, [1, 2, 3, 4]);
+
+    const click = id => {
+        p.focus_ = id;
+        slate.focused(id);
+        slate.reflow();
+    };
+    click(3);
+    assert.deepEqual(slate.order, [3, 9, 1, 2, 4]);
+    assert.deepEqual(p.stacking, [3, 1, 2, 4]);
+    assert.deepEqual([3, 1, 2, 4].map(id => frame(id)), [200, 133, 67, 0].map((x, i) => ({x, y: 16 * i, w: 800, h: 800 - 32 * i})));
+    click(3);                               // already on top
+    assert.deepEqual(slate.order, [3, 9, 1, 2, 4]);
+
+    // focus-cw and focus-ccw page through the whole stack, and undo each other.
+    const page = name => {
+        slate.command(name);
+        slate.focused(p.focus_);            // what the platform reports back
+        slate.reflow();
+        return slate.order.filter(id => id !== 9);
+    };
+    assert.deepEqual(page('focus-cw'), [1, 2, 4, 3]);
+    assert.deepEqual(page('focus-cw'), [2, 4, 3, 1]);
+    assert.deepEqual(page('focus-ccw'), [1, 2, 4, 3]);
+    assert.equal(p.focus_, 1);
+
+    // Resizing any window changes the width they all share.
+    slate.resized(2, {...frame(2), w: 700});
+    assert.equal(slate._group(0, 0).state.ratio.toFixed(2), '0.70');
+    slate.resized(1, {...frame(1), w: 800});   // from the 700 it is now due
+    assert.equal(slate._group(0, 0).state.ratio.toFixed(2), '0.80');
+
+    // Other layouts neither reorder on focus nor restack.
+    slate.config.layouts = ['tall'];
+    p.stacking = null;
+    click(4);
+    assert.deepEqual(slate.order.filter(id => id !== 9), [1, 2, 4, 3]);
+    assert.equal(p.stacking, null);
+});
+
+test('panes: each fan is reordered and paged through on its own', () => {
+    const {p, slate} = fake(6);
+    slate.config.available = {...LAYOUTS, double: makeLayout({name: 'Double Fan', type: 'paned',
+        panes: [{type: 'fan', peek: 0.25}, {type: 'fan', peek: 0.25, mainLast: true}]})};
+    slate.config.layouts = ['double'];
+    const act = fn => {
+        fn();
+        slate.focused(p.focus_);            // what the platform reports back
+        slate.reflow();
+        return slate.order;
+    };
+    // Left fan 1 3 5, right fan 2 4 6. Clicking 6 tops the right fan only.
+    assert.deepEqual(act(() => (p.focus_ = 6)), [1, 6, 3, 2, 5, 4]);
+    assert.deepEqual(p.stacking, [1, 6, 3, 2, 5, 4]);
+    assert.deepEqual(act(() => slate.command('focus-cw')), [1, 2, 3, 4, 5, 6]);
+    assert.equal(p.focus_, 2);
+    assert.deepEqual(act(() => slate.command('focus-ccw')), [1, 6, 3, 2, 5, 4]);
+    // focus-main goes to the left fan's top window, then on to the right one's.
+    act(() => slate.command('focus-main'));
+    assert.equal(p.focus_, 1);
+    act(() => slate.command('focus-main'));
+    assert.equal(p.focus_, 6);
+    assert.deepEqual(act(() => slate.command('focus-main')), [1, 6, 3, 2, 5, 4]);
+    assert.equal(p.focus_, 1);
+    // With peek a fan has no ratio for a resize to change.
+    slate.resized(1, {x: 0, y: 0, w: 100, h: 800});
+    assert.deepEqual(slate._group(0, 0).state, {count: 1, ratio: 0.5});
+});
+
+test('panes: a window dropped on another pane joins it, and windows stay in their pane', () => {
+    const {p, slate, frame} = fake(4);
+    slate.config.available = {...LAYOUTS, cols: makeLayout({name: 'Cols', type: 'paned', panes: [0, 1].map(() => ({type: 'paned', axis: 'y', main: 'y', sec: 'y'}))})};
+    slate.config.layouts = ['cols'];
+    slate.reflow();
+    const panes = () => [1, 2, 3, 4, 5].map(id => slate.paneOf.get(id));
+    assert.deepEqual(panes(), [0, 1, 0, 1, undefined]);
+    // 1 is dropped on 4 (right column, bottom half): it lands there, above 4, and nothing comes back.
+    slate.dragEnded(1, {x: 750, y: 600});
+    slate.reflow();
+    assert.deepEqual(panes(), [1, 1, 0, 1, undefined]);
+    assert.deepEqual(slate.order, [2, 3, 1, 4]);
+    assert.deepEqual(frame(3), {x: 0, y: 0, w: 500, h: 800});
+    assert.deepEqual([2, 1, 4].map(id => frame(id).y), [0, 400, 600]);
+    // Within a pane a drop still swaps.
+    slate.dragEnded(4, {x: 750, y: 100});
+    slate.reflow();
+    assert.deepEqual([4, 1, 2].map(id => frame(id).y), [0, 400, 600]);
+    // A new window goes to the emptiest pane; closing one moves nobody across.
+    p.windows.set(5, {screen: 0, space: 0, tileable: true, frame: {}});
+    slate.add(5);
+    slate.reflow();
+    assert.deepEqual(panes(), [1, 1, 0, 1, 0]);
+    slate.remove(3);
+    slate.remove(5);
+    p.windows.delete(3);
+    p.windows.delete(5);
+    slate.reflow();
+    assert.deepEqual(panes().slice(0, 4), [1, 1, undefined, 1]);
+    assert.deepEqual(frame(4), {x: 0, y: 0, w: 1000, h: 400});   // the empty column isn't made
+    // swap-main trades panes as well as places.
+    p.windows.set(6, {screen: 0, space: 0, tileable: true, frame: {}});
+    slate.add(6);
+    slate.reflow();
+    assert.deepEqual([slate.paneOf.get(6), frame(6).x], [0, 0]);
+    p.focus_ = 6;
+    slate.command('swap-main');
+    assert.deepEqual([slate.paneOf.get(6), slate.paneOf.get(4), frame(4).x], [1, 0, 0]);
+});
+
+test('panes: resizing a window changes the ratio of its own pane', () => {
+    const {p, slate, frame} = fake(4);
+    slate.config.available = {...LAYOUTS, dual: makeLayout({name: 'Dual', type: 'two-pane',
+        panes: [{type: 'fan', mainLast: true}, {type: 'fan'}]})};
+    slate.config.layouts = ['dual'];
+    slate.reflow();
+    // Two columns of 500; each fan's windows are 0.8 of that. 1 3 left, 2 4 right.
+    assert.deepEqual([1, 2, 3, 4].map(id => [frame(id).x, frame(id).w]), [[100, 400], [500, 400], [0, 400], [600, 400]]);
+    slate.resized(1, {...frame(1), w: 300});            // the left fan's main window, 100 narrower
+    slate.reflow();
+    assert.deepEqual([1, 2, 3, 4].map(id => [frame(id).x, frame(id).w]), [[200, 300], [500, 400], [0, 300], [600, 400]]);
+    slate.resized(4, {...frame(4), w: 450});            // a window behind in the right fan
+    slate.reflow();
+    assert.deepEqual([2, 4].map(id => frame(id).w), [450, 450]);
+    const state = slate._group(0, 0).state;
+    assert.deepEqual([state.ratio, state.panes[0].ratio.toFixed(2), state.panes[1].ratio.toFixed(2)], [0.5, '0.60', '0.90']);
+    // The keys still move the split between the columns, and the fans follow.
+    slate.command('expand-main');
+    assert.deepEqual([frame(1).w, frame(2).w], [330, 405]);
+    assert.deepEqual(JSON.parse(JSON.stringify(slate.monitors)).mon0.spaces[0].states.dual.panes[0].ratio.toFixed(2), '0.60');
 });
 
 test('by default a monitor uses one layout on every space', () => {

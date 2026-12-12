@@ -60,6 +60,7 @@ export default class SlateExtension extends Extension {
             const id = this.focusedWindow();
             if (id !== null)
                 this._slate.focused(id);
+            this._queueReflow(); // a stacked layout brings the focused window forward
         });
         this._connect(global.display, 'grab-op-end', (_display, win, op) => this._grabEnded(win, op));
         for (const signal of ['window-entered-monitor', 'window-left-monitor', 'workareas-changed'])
@@ -147,6 +148,14 @@ export default class SlateExtension extends Extension {
     setFrame(id, {x, y, w, h}) {
         const {win} = this._windows.get(id);
         win.move_resize_frame(true, x, y, w, h);
+    }
+
+    // Leaves the stacking alone when it is already right, so that windows
+    // floating above the tiles stay there.
+    restack(ids) {
+        const wins = ids.map(id => this._windows.get(id).win).reverse();
+        if (!global.display.sort_windows_by_stacking(wins).every((win, i) => win === wins[i]))
+            wins.forEach(win => win.raise());
     }
 
     focus(id) {
@@ -283,6 +292,9 @@ export default class SlateExtension extends Extension {
             this._settings.get_strv('float-classes').includes(win.get_wm_class()) ||
             (isNew && this._settings.get_boolean('float-small-windows') && width * height < small * small);
         this._slate.add(id, floating);
+        // A window that took focus before it was tracked was not reported then.
+        if (win.has_focus())
+            this._slate.focused(id);
         this._queueReflow();
     }
 

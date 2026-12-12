@@ -40,6 +40,8 @@ struct LayoutInfo: Identifiable {
     let key: String
     let name: String
     let image: NSImage?
+    let def: [String: Any] // what its file holds
+    let file: URL?         // that file, if it is one of the user's; nil for a built-in
     var id: String { key }
 }
 
@@ -114,6 +116,7 @@ private struct LayoutLabel: View {
 
 private struct LayoutsTab: View {
     @ObservedObject var settings: Settings
+    @State private var editing: LayoutEdit?
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -130,8 +133,16 @@ private struct LayoutsTab: View {
                 Text("Your own layouts go in ~/.config/slate/layouts.").foregroundStyle(.secondary)
                 Spacer()
                 Button("Open Folder") { NSWorkspace.shared.open(Settings.layoutDir) }
+                Button("New Layout") { edit(["name": "", "type": "paned"], file: nil) }
             }
         }
+        .sheet(item: $editing) { edit in
+            if let platform = settings.platform { LayoutEditorView(edit: edit, platform: platform) }
+        }
+    }
+
+    private func edit(_ def: [String: Any], file: URL?) {
+        editing = LayoutEdit(def: def, file: file, taken: settings.available.map(\.key))
     }
 
     private func row(_ layout: LayoutInfo) -> some View {
@@ -142,6 +153,12 @@ private struct LayoutsTab: View {
                 Text(layout.key).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            // Your own layouts are edited in place; a built-in is copied first.
+            if let file = layout.file {
+                Button("Edit") { edit(layout.def, file: file) }
+            } else {
+                Button("Copy and Edit") { edit(layout.def.merging(["name": "\(layout.name) copy"]) { $1 }, file: nil) }
+            }
             Toggle("", isOn: Binding(
                 get: { settings.config.layouts.contains(layout.key) },
                 set: { on in

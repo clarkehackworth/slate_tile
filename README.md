@@ -19,7 +19,8 @@ On a Mac with the Xcode command line tools (not yet built or tested; see
     open mac/build/Slate.app
 
 Slate lives in the menu bar: switch tiling on or off, pick a layout, open
-Settings, which has the same pages as on GNOME plus recorded shortcuts and
+Settings, which has the same pages as on GNOME (the layout editor too: New
+Layout, Edit and Copy and Edit on the Layouts tab) plus recorded shortcuts and
 start at login. It asks for Accessibility access on first launch. Settings are
 in `~/.config/slate/settings.json`, layouts in `~/.config/slate/layouts/` as below.
 Shortcuts are the same as GNOME's, with Option for Alt. Spaces are numbered as
@@ -60,6 +61,9 @@ shortcuts (Super+Shift+PageUp/PageDown); Slate re-tiles both ends.
 Settings live in the preferences window (`gnome-extensions prefs slate@slate-tile`):
 
 - **Layouts**: every layout with its icon; switch on the ones to cycle through and order them.
+  **New layout** opens an editor: pick a type, set its options and watch a preview with as
+  many windows as you like. A layout can hold other layouts, each edited on its own page with
+  its tiles picked out in the preview. Your own layouts have an edit button; built-ins a copy-and-edit one.
 - **Workspaces**: Slate remembers the layout of each workspace on each physical monitor
   (by vendor, product and serial number) and restores it whenever that monitor is
   plugged in again. Each monitor uses one layout on every workspace, or one per workspace.
@@ -79,9 +83,55 @@ a built-in's name replaces it.
 | `paned` | `axis`, `main`, `sec`: `"x"` or `"y"`; `mainLast`, `reverseSec`: `true` |
 | `two-pane` | `mainLast` |
 | `three-column` | `mainColumn`: `left`, `middle` or `right` |
+| `fan` | `axis`: `"x"` or `"y"`; `mainLast`; `peek`: above 0, up to 1; `taperStep`: 0 to 1; `taper`: `top`, `bottom` or `both` |
 | `fullscreen`, `floating` | |
 
-`count` and `ratio` set the starting number of main windows and main pane size.
+`fan` overlaps the windows like sheets of paper fanned out: each is full height
+and as wide as the main one (`ratio` of the screen, 0.1 to 0.9), with the main window on top at
+the left (the right with `mainLast`) and an edge of every other window showing
+beside it, sharing the width that is left. Clicking or otherwise focusing a
+window behind pulls it out and puts it on top as the main window; the others
+keep their order. Focus next / previous page through the stack, and shrink /
+expand main change how much of the windows behind shows. With `"axis": "y"` the
+fan runs down the screen instead: full width, main window at the top (the bottom
+with `mainLast`). Built in as `fan`, `fan-right`, `fan-top` and `fan-bottom`:
+
+    {"name": "Fan Right", "type": "fan", "mainLast": true, "taper": "both", "taperStep": 0.02, "ratio": 0.8}
+    {"name": "Fan Bottom", "type": "fan", "axis": "y", "mainLast": true, "taper": "both", "taperStep": 0.02, "ratio": 0.8}
+
+With `peek`, each window behind shows that fraction of its own width however
+many there are, and the windows narrow as more are added so the fan still
+fills the screen. `ratio` and resizing are then ignored:
+
+    {"name": "Fan Peek", "type": "fan", "mainLast": true, "peek": 0.1}
+
+With `taper`, each window behind is also shorter than the one in front of it:
+its top lower (`top`), its bottom higher (`bottom`) or `both`, by `taperStep` of
+the screen height for every layer (0.05 unless set), up to 0.3 an edge. In a
+fan down the screen it is the left and right edges that move in:
+
+    {"name": "Fan Stack", "type": "fan", "taper": "both", "taperStep": 0.04}
+
+`panes` puts a layout inside each tile of another. The outer layout is worked
+out for one window per pane, and each pane's layout fills the tile it gets.
+Windows are dealt to the panes in turn, so two fans side by side start balanced:
+
+    {"name": "Double Fan", "type": "paned", "ratio": 0.5,
+     "panes": [{"type": "fan", "peek": 0.15},
+               {"type": "fan", "peek": 0.15, "mainLast": true}]}
+
+Any type but `floating` can be a pane, and a pane can have `panes` of its own.
+Shrink / expand main move the outer split. A pane starts with the `count` and
+`ratio` in the file, and resizing one of its windows with the mouse changes its
+own ratio: a fan's window size, say. Each fan is paged
+through on its own by focus next / previous. Focus main goes to the first
+pane's main window and, from there, on to the next pane's. A window stays in
+its pane: drag it onto another pane to move it there (dropped within its own
+pane it trades places, as in any layout), and a new window joins the emptiest
+pane. Swap next / previous trade places, and panes, with the neighbour.
+
+`count` and `ratio` set the starting number of main windows and main pane size. Left out,
+they are 1 and 0.5 (0.8 for a `fan`).
 Only built-in layouts have `select-…-layout` shortcuts; your own are reached by cycling.
 
 ## Development

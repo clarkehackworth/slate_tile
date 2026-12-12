@@ -27,6 +27,19 @@ async function expectFrames(what, expected) {
     assert.deepEqual(seen, expected, what);
 }
 
+// Front first; the probe lists windows from the bottom of the stack up.
+async function expectStacking(what, expected) {
+    let seen;
+    for (let i = 0; i < 40; i++) {
+        seen = state().windows.map(w => w.title).filter(title => expected.includes(title)).reverse();
+        if (seen.join() === expected.join())
+            break;
+        await sleep(250);
+    }
+    assert.deepEqual(seen, expected, what);
+    console.log(`ok - ${what}`);
+}
+
 const setting = key => JSON.parse(execFileSync('gsettings', ['--schemadir',
     `${process.env.XDG_DATA_HOME}/gnome-shell/extensions/slate@slate-tile/schemas`,
     'get', 'org.gnome.shell.extensions.slate', key], {encoding: 'utf8'}).trim().slice(1, -1));
@@ -78,6 +91,23 @@ try {
     await expectFrames('layout from a file in ~/.config/slate/layouts', {
         w1: [0, top, 960, h], w2: [960, top, 320, half], w3: [960, top + half, 320, h - half],
     });
+    // Fan: w1 on top at the right, w2 and w3 behind it, each a step further left.
+    const fan = Math.round(1280 * 0.8);
+    // Each window behind is 0.02 of the height shorter at the top and the bottom.
+    const cut = i => Math.round(h * 0.02 * i);
+    const fanAt = (x, i) => [x, top + cut(i), fan, h - 2 * cut(i)];
+    await command('select-tall-layout');
+    await command('focus-main');
+    await command('select-fan-right-layout');
+    await expectFrames('fan-right overlaps the windows', {w1: fanAt(256, 0), w2: fanAt(128, 1), w3: fanAt(0, 2)});
+    await expectStacking('fan-right stacks them in order', ['w1', 'w2', 'w3']);
+    await command('activate w3');
+    await expectFrames('a focused window is pulled to the top of the fan', {w3: fanAt(256, 0), w1: fanAt(128, 1), w2: fanAt(0, 2)});
+    await expectStacking('and the others keep their order behind it', ['w3', 'w1', 'w2']);
+    await command('focus-cw');
+    await expectFrames('focus-cw sends the top window to the bottom', {w1: fanAt(256, 0), w2: fanAt(128, 1), w3: fanAt(0, 2)});
+    await expectStacking('and restacks', ['w1', 'w2', 'w3']);
+    await command('cycle-layout-backward');   // back to big-tall
     await sleep(500);
     const monitors = Object.values(setting('monitors'));
     assert.equal(monitors.length, 1);

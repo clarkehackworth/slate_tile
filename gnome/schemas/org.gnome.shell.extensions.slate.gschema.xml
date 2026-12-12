@@ -179,6 +179,22 @@
       <default>[]</default>
       <summary>select 3column right layout</summary>
     </key>
+    <key name="select-fan-layout" type="as">
+      <default>[]</default>
+      <summary>select fan layout</summary>
+    </key>
+    <key name="select-fan-right-layout" type="as">
+      <default>[]</default>
+      <summary>select fan right layout</summary>
+    </key>
+    <key name="select-fan-top-layout" type="as">
+      <default>[]</default>
+      <summary>select fan top layout</summary>
+    </key>
+    <key name="select-fan-bottom-layout" type="as">
+      <default>[]</default>
+      <summary>select fan bottom layout</summary>
+    </key>
     <key name="select-fullscreen-layout" type="as">
       <default>['&lt;Shift&gt;&lt;Alt&gt;d']</default>
       <summary>select fullscreen layout</summary>

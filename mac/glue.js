@@ -9,6 +9,7 @@ const slate = new Slate({
     window: id => native.window(id) ?? null,
     focusedWindow: () => native.focusedWindow() ?? null,
     setFrame: (id, rect) => native.setFrame(id, rect),
+    restack: ids => native.restack(ids),
     focus: id => native.focus(id),
     moveToScreen: (id, screen) => native.moveToScreen(id, screen),
     warpPointer: point => native.warpPointer(point),
@@ -38,6 +39,43 @@ function configure(config, defs) {
 
 function layoutInfo() {
     return Object.entries(slate.config.available).map(([key, l]) => ({key, name: l.name, svg: layoutSvg(l)}));
+}
+
+// --- for the settings window's layout editor ---
+
+// What the editor shows for `def` with n windows on a w by h preview: the
+// rects in window order (pane: which layout inside they belong to, as rects
+// are tagged in core/layouts.js, or null), or why there are none.
+function layoutPreview(def, n, w, h) {
+    try {
+        const l = makeLayout(def);
+        const rects = l.frames(n, {x: 0, y: 0, w, h}, {count: l.count, ratio: l.ratio}) ?? [];
+        const named = !!def.name.trim();
+        return {
+            valid: named,
+            error: !named ? 'Give the layout a name.' : def.type === 'floating' ? 'Floating leaves every window where it is.' : '',
+            rects: rects.map(r => ({x: r.x, y: r.y, w: r.w, h: r.h, main: !!r.main, pane: r.pane === undefined ? null : `${r.pane}`})),
+        };
+    } catch (e) {
+        return {valid: false, error: e.message, rects: []};
+    }
+}
+
+// OPTIONS as lists (JSON objects reach Swift unordered), each option with what
+// its control needs: kind 'choice' has choices, the first the default; a
+// number kind has lo, hi, step and the value used when the file has none.
+function layoutOptions() {
+    const numbers = {ratio: [0.1, 0.9, 0.05], count: [1, 10, 1], fraction: [0, 1, 0.05], share: [0, 0.5, 0.01]};
+    return Object.entries(OPTIONS).map(([type, options]) => ({
+        type,
+        options: Object.entries(options).map(([key, [label, kind, hint]]) => {
+            const choices = typeof kind === 'object' ? Object.entries(kind).map(([value, text]) => ({value, label: text})) : [];
+            const k = choices.length ? 'choice' : kind;
+            const [lo, hi, step] = numbers[k] ?? [0, 0, 0];
+            const fallback = {ratio: makeLayout({name: 'x', type}).ratio, count: 1, share: 0.05}[k] ?? 0;
+            return {key, label, kind: k, hint: hint ?? '', choices, lo, hi, step, fallback};
+        }),
+    }));
 }
 
 // The layout of the screen the next command would act on, for the tray menu's checkmark.

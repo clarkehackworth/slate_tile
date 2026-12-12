@@ -25,6 +25,7 @@ terminal app.
 | `Sources/Slate/Platform.swift` | The `platform` object for `core/slate.js`: Accessibility API, spaces, focus, events, layout-file watching, app-space restore |
 | `Sources/Slate/main.swift` | Menu bar icon and menu, Accessibility prompt, starts Platform |
 | `Sources/Slate/Settings.swift` | Config model (`~/.config/slate/settings.json`) and the SwiftUI settings window |
+| `Sources/Slate/LayoutEditor.swift` | The layout editor sheet (New Layout / Edit on the Layouts tab): a form built from `layoutOptions()` and a preview from `layoutPreview()` in `glue.js`. **Written on Linux, not yet compiled** |
 | `Sources/Slate/Hotkeys.swift` | Carbon global hotkeys, GNOME-style accelerator strings, shortcut recorder helpers |
 | `glue.js` | Runs in JavaScriptCore after `core/` (imports/exports stripped): builds the Slate, plus helpers the Swift side calls |
 

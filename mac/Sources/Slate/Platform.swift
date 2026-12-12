@@ -205,11 +205,32 @@ final class Platform {
 
     func configure() {
         let config = String(data: try! JSONEncoder().encode(settings.config), encoding: .utf8)!
-        js("configure(\(config), \(js: layoutDefs()))")
-        settings.available = (js("layoutInfo()").toArray() as? [[String: String]] ?? []).map {
-            LayoutInfo(key: $0["key"]!, name: $0["name"]!, image: NSImage(data: Data($0["svg"]!.utf8)))
+        let defs = layoutDefs()
+        js("configure(\(config), \(js: defs.map { [$0.key, $0.def] as [Any] }))")
+        settings.available = (js("layoutInfo()").toArray() as? [[String: String]] ?? []).map { info in
+            // The last file with the key is the one in use: the user's, if there is one.
+            let source = defs.last { $0.key == info["key"] }
+            let mine = source?.file.deletingLastPathComponent().path == Settings.layoutDir.path
+            return LayoutInfo(key: info["key"]!, name: info["name"]!, image: NSImage(data: Data(info["svg"]!.utf8)),
+                              def: source?.def as? [String: Any] ?? [:], file: mine ? source?.file : nil)
         }
         queueReflow()
+    }
+
+    // --- used by the layout editor (see mac/glue.js) ---
+
+    func layoutOptions() -> [LayoutType] {
+        let json = js("JSON.stringify(layoutOptions())").toString() ?? "[]"
+        return (try? JSONDecoder().decode([LayoutType].self, from: Data(json.utf8))) ?? []
+    }
+
+    func layoutPreview(_ def: [String: Any], windows: Int, width: Int, height: Int) -> LayoutPreview {
+        let json = js("JSON.stringify(layoutPreview(\(js: def), \(windows), \(width), \(height)))").toString() ?? ""
+        return (try? JSONDecoder().decode(LayoutPreview.self, from: Data(json.utf8))) ?? LayoutPreview()
+    }
+
+    func layoutFileKey(_ name: String, taken: [String]) -> String {
+        js("fileKey(\(js: name), \(js: taken))").toString() ?? "layout"
     }
 
     // space nil: the monitor's own layout. layout nil: inherit.
@@ -252,6 +273,8 @@ final class Platform {
             windowCache[id.toUInt32()]?["frame"] = rect.dict
         } as @convention(block) (JSValue, JSValue) -> Void)
         fn("focus", { [unowned self] in focus($0.toUInt32()) } as @convention(block) (JSValue) -> Void)
+        fn("restack", { [unowned self] in restack(($0.toArray() as? [NSNumber] ?? []).map(\.uint32Value)) }
+            as @convention(block) (JSValue) -> Void)
         fn("moveToScreen", { [unowned self] id, screen in
             if let s = NSScreen.screens.first(where: { $0.displayID == screen.toUInt32() }) {
                 windows[id.toUInt32()]?.element.setFrame(NSScreen.flip(s.visibleFrame))
@@ -361,6 +384,20 @@ final class Platform {
         }
         AXUIElementSetAttributeValue(entry.element, kAXMainAttribute as CFString, kCFBooleanTrue)
         AXUIElementPerformAction(entry.element, kAXRaiseAction as CFString)
+    }
+
+    // Puts overlapping windows in this order, first on top, without focusing
+    // any. Leaves the stacking alone when it is already right (going by the
+    // windows on screen), so windows floating above the tiles stay there.
+    // ponytail: AXRaise is the only public way to restack another app's window;
+    // if it turns out not to cross apps, this needs the private SLSOrderWindow.
+    private func restack(_ ids: [CGWindowID]) {
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let now = info.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }.filter { ids.contains($0) }
+        guard now != ids.filter({ now.contains($0) }) else { return }
+        for id in ids.reversed() {
+            if let element = windows[id]?.element { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
+        }
     }
 
     private func showMessage(_ text: String, _ screen: CGDirectDisplayID, _ svg: String?) {
@@ -504,6 +541,8 @@ final class Platform {
             c.floatApps.contains(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "") ||
             (isNew && c.floatSmallWindows && size.width * size.height < CGFloat(c.smallWindowSize * c.smallWindowSize))
         js("slate.add(\(id), \(floating))")
+        // A window that took focus before it was tracked was not reported then.
+        if focusedWindow() == id { js("slate.focused(\(id))") }
         queueReflow()
     }
 
@@ -521,6 +560,7 @@ final class Platform {
             if AXUIElementGetPid(element, &pid) == .success { track(element, pid, isNew: true) }
         case kAXFocusedWindowChangedNotification:
             if let id = element.windowID, windows[id] != nil { js("slate.focused(\(id))") }
+            queueReflow() // a stacked layout brings the focused window forward
         case kAXUIElementDestroyedNotification:
             if let id { remove(id) }
         case kAXMovedNotification, kAXResizedNotification:
@@ -561,17 +601,17 @@ final class Platform {
 
     // --- layout files ---
 
-    private func layoutDefs() -> [[Any]] {
+    private func layoutDefs() -> [(key: String, def: Any, file: URL)] {
         [Platform.coreDir.appendingPathComponent("layouts"), Settings.layoutDir].flatMap { dir in
             ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
                 .filter { $0.pathExtension == "json" }
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
-                .compactMap { f -> [Any]? in
+                .compactMap { f -> (key: String, def: Any, file: URL)? in
                     guard let def = (try? Data(contentsOf: f)).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) else {
                         NSLog("Slate: skipping layout %@: not JSON", f.path)
                         return nil
                     }
-                    return [f.deletingPathExtension().lastPathComponent, def]
+                    return (f.deletingPathExtension().lastPathComponent, def, f)
                 }
         }
     }

@@ -22,7 +22,7 @@ test('core and glue load as one script and tile', () => {
         window: id => frames[id] && {screen: 1, space: 0, frame: frames[id], tileable: true},
         focusedWindow: () => undefined,
         setFrame: (id, r) => (frames[id] = r),
-        focus() {}, moveToScreen() {}, warpPointer() {}, showMessage() {},
+        focus() {}, restack() {}, moveToScreen() {}, warpPointer() {}, showMessage() {},
     };
     const ctx = vm.createContext({native});
     vm.runInContext(`${core}\n${read('mac/glue.js')}`, ctx);
@@ -48,6 +48,23 @@ test('core and glue load as one script and tile', () => {
     assert.deepEqual({...frames[8]}, {x: 0, y: 250, w: 1000, h: 250});
     assert.equal(JSON.stringify(vm.runInContext('monitorInfo({k: 2})', ctx)),
         JSON.stringify([{key: 'k', name: 'Screen', layout: null, sameForAll: false, shrinkSingle: false, spaces: ['wide', null]}]));
+
+    // Layout editor: options as ordered lists, a preview, and a free file name.
+    const options = JSON.parse(vm.runInContext('JSON.stringify(layoutOptions())', ctx));
+    assert.deepEqual(options.map(t => t.type), ['paned', 'two-pane', 'three-column', 'fan', 'fullscreen', 'floating']);
+    const fan = Object.fromEntries(options[3].options.map(o => [o.key, o]));
+    assert.deepEqual(fan.axis.choices.map(c => c.value), ['x', 'y']);
+    assert.deepEqual([fan.ratio.kind, fan.ratio.lo, fan.ratio.hi, fan.ratio.fallback], ['ratio', 0.1, 0.9, 0.8]);
+    assert.deepEqual([fan.taperStep.kind, fan.taperStep.step, fan.taperStep.fallback, fan.mainLast.kind], ['share', 0.01, 0.05, 'bool']);
+    const preview = def => JSON.parse(vm.runInContext(`JSON.stringify(layoutPreview(${JSON.stringify(def)}, 3, 400, 250))`, ctx));
+    const dual = preview({name: 'Dual', type: 'two-pane', panes: [{type: 'fan'}, {type: 'paned', panes: [{type: 'paned'}, {type: 'paned'}]}]});
+    assert.deepEqual([dual.valid, dual.error, dual.rects.map(r => r.pane)], [true, '', ['0', '1.0', '0']]);
+    assert.deepEqual(dual.rects[0], {x: 0, y: 0, w: 160, h: 250, main: true, pane: '0'});
+    assert.equal(preview({name: 'Tall', type: 'paned'}).rects[0].pane, null);
+    assert.deepEqual(preview({name: ' ', type: 'paned'}).valid, false);
+    assert.match(preview({name: 'x', type: 'paned', panes: [{type: 'fan'}]}).error, /panes/);
+    assert.deepEqual(preview({name: 'x', type: 'floating'}).rects, []);
+    assert.equal(vm.runInContext("fileKey('Dual Fan!', ['dual-fan', 'dual-fan-2'])", ctx), 'dual-fan-3');
     vm.runInContext("forgetMonitor('k')", ctx);
     assert.equal(vm.runInContext('monitorInfo({}).length', ctx), 0);
 });

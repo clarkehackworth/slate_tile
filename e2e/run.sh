@@ -21,7 +21,7 @@ exec dbus-run-session -- bash -c '
     gsettings --schemadir "$XDG_DATA_HOME/gnome-shell/extensions/slate@slate-tile/schemas" \
         set org.gnome.shell.extensions.slate mouse-follows-focus true
     gsettings --schemadir "$XDG_DATA_HOME/gnome-shell/extensions/slate@slate-tile/schemas" \
-        set org.gnome.shell.extensions.slate layouts "[\"tall\", \"wide\", \"fullscreen\", \"column\", \"big-tall\"]"
+        set org.gnome.shell.extensions.slate layouts "[\"tall\", \"wide\", \"fullscreen\", \"column\", \"big-tall\", \"fan-right\"]"
     gsettings --schemadir "$XDG_DATA_HOME/gnome-shell/extensions/slate@slate-tile/schemas" \
         set org.gnome.shell.extensions.slate remember-app-workspaces true
     gnome-shell --headless --virtual-monitor 1280x800 --wayland-display "$SLATE_DISPLAY" > "$SLATE_PROBE/shell.log" 2>&1 &
