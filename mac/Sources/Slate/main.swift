@@ -4,6 +4,7 @@
 #if os(macOS)
 import AppKit
 import SwiftUI
+import SlateUpdate
 
 final class ActionItem: NSMenuItem {
     private let run: () -> Void

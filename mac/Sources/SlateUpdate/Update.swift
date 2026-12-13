@@ -12,14 +12,14 @@ import AppKit
 import Security
 #endif
 
-enum Updater {
-    struct Release { let version: String; let dmg: URL; let page: URL }
+public enum Updater {
+    public struct Release { public let version: String; public let dmg: URL; public let page: URL }
     struct Failure: LocalizedError { let errorDescription: String? ; init(_ s: String) { errorDescription = s } }
 
-    static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    public static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
     /// Calls back on the main thread only when a newer release with a DMG exists.
-    static func check(_ found: @escaping (Release) -> Void) {
+    public static func check(_ found: @escaping (Release) -> Void) {
         let api = URL(string: "https://api.github.com/repos/clarkehackworth/slate_tile/releases/latest")!
         URLSession.shared.dataTask(with: api) { data, _, _ in
             guard let data, let release = parse(data) else { return }
@@ -27,7 +27,7 @@ enum Updater {
         }.resume()
     }
 
-    static func parse(_ data: Data, current: String = Updater.current) -> Release? {
+    public static func parse(_ data: Data, current: String = Updater.current) -> Release? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String,
               let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
@@ -45,7 +45,7 @@ enum Updater {
 extension Updater {
     private static var installing = false
 
-    static func prompt(_ release: Release) {
+    public static func prompt(_ release: Release) {
         guard !installing else { return }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()

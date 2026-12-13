@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import Slate
+@testable import SlateUpdate
 
 final class UpdateTests: XCTestCase {
     // Trimmed from a real api.github.com/repos/.../releases/latest response.
