@@ -23,7 +23,8 @@ jobs:
         run: node --test
 
       - name: Test mac
-        run: cd mac && swift test
+        run: |
+          cd mac && (swift test --enable-code-coverage=false 2>&1 || (sleep 5; cat ~/Library/Logs/DiagnosticReports/xctest*.ips | head -80; exit 1))
 
       - name: Import signing certificate
         if: env.MAC_CERT_P12 != ''
