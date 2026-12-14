@@ -27,6 +27,8 @@ private let cgsWindowSpaces = lookup("CGSCopySpacesForWindows",
     (@convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?).self)
 private let cgsMoveWindows = lookup("CGSMoveWindowsToManagedSpace",
     (@convention(c) (Int32, CFArray, UInt64) -> Void).self)
+private let cgsOrderWindow = lookup("SLSOrderWindow",
+    (@convention(c) (Int32, CGWindowID, Int32, CGWindowID) -> CGError).self)
 private let getProcessForPID = lookup("GetProcessForPID",
     (@convention(c) (pid_t, UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus).self)
 private let setFrontProcess = lookup("_SLPSSetFrontProcessWithOptions",
@@ -390,14 +392,18 @@ final class Platform {
     // Puts overlapping windows in this order, first on top, without focusing
     // any. Leaves the stacking alone when it is already right (going by the
     // windows on screen), so windows floating above the tiles stay there.
-    // ponytail: AXRaise is the only public way to restack another app's window;
-    // if it turns out not to cross apps, this needs the private SLSOrderWindow.
+    // AXRaise is the only public way to restack another app's window; use the
+    // private SLSOrderWindow when available to avoid changing its focused app.
     private func restack(_ ids: [CGWindowID]) {
         let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let now = info.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }.filter { ids.contains($0) }
         guard now != ids.filter({ now.contains($0) }) else { return }
-        for id in ids.reversed() {
-            if let element = windows[id]?.element { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
+        if let conn = cgsConnection?(), let cgsOrderWindow {
+            for id in ids.reversed() { _ = cgsOrderWindow(conn, id, 1, 0) }
+        } else {
+            for id in ids.reversed() {
+                if let element = windows[id]?.element { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
+            }
         }
     }
 
