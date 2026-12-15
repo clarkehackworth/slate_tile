@@ -47,7 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func checkForUpdate() {
-        Updater.check { [weak self] release in
+        Updater.check { [weak self] in
+            guard case .available(let release) = $0 else { return }
             self?.update = release
             self?.statusItem.button?.image = NSImage(systemSymbolName: "rectangle.split.2x1.fill", accessibilityDescription: "Slate Tile (update available)")
             Updater.prompt(release)

@@ -115,24 +115,28 @@ export default class SlatePreferences extends ExtensionPreferences {
         link.connect('activated', () => Gtk.show_uri(null, repo, Gdk.CURRENT_TIME));
         group.add(link);
 
-        const status = new Gtk.Label({css_classes: ['dim-label']});
-        const button = new Gtk.Button({label: 'Update', valign: Gtk.Align.CENTER});
+        const status = new Gtk.Label({css_classes: ['dim-label'], label: 'Checking…'});
+        const button = new Gtk.Button({label: 'Update', valign: Gtk.Align.CENTER, visible: false});
         const row = new Adw.ActionRow({title: 'Updates'});
         row.add_suffix(status);
         row.add_suffix(button);
         group.add(row);
         // ponytail: the extension can't replace itself (needs a shell restart), so Update opens the releases page.
-        const releases = `${repo}/releases/latest`;
-        button.connect('clicked', () => Gtk.show_uri(null, releases, Gdk.CURRENT_TIME));
-        status.label = 'Checking…';
+        button.connect('clicked', () => Gtk.show_uri(null, `${repo}/releases/latest`, Gdk.CURRENT_TIME));
         const session = new Soup.Session({timeout: 10});
         const msg = Soup.Message.new('GET', 'https://api.github.com/repos/clarkehackworth/slate_tile/releases/latest');
         session.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (_s, res) => {
             try {
-                const tag = JSON.parse(new TextDecoder().decode(session.send_and_read_finish(res).get_data())).tag_name;
-                const latest = tag.replace(/^v/, '');
-                status.label = latest.localeCompare(version, undefined, {numeric: true}) > 0
-                    ? `Version ${latest} is available` : 'Up to date';
+                const bytes = session.send_and_read_finish(res);
+                if (msg.get_status() !== Soup.Status.OK)
+                    throw new Error(`HTTP ${msg.get_status()}`);
+                const release = JSON.parse(new TextDecoder().decode(bytes.get_data()));
+                const latest = release.tag_name.replace(/^v/, '');
+                // A newer tag only counts once its zip is uploaded (the release is created before assets).
+                const ready = release.assets.some(a => a.name.endsWith('.shell-extension.zip'));
+                const newer = latest.localeCompare(version, undefined, {numeric: true}) > 0 && ready;
+                status.label = newer ? `Version ${latest} is available` : 'Up to date';
+                button.visible = newer;
             } catch {
                 status.label = "Couldn't check for updates";
             }

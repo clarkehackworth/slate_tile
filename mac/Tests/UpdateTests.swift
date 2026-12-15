@@ -14,20 +14,23 @@ import Testing
     """.utf8)
 
     @Test func newerReleasePicksDMG() throws {
-        let found = try #require(Updater.parse(release, current: "0.2.0"))
+        guard case .available(let found) = Updater.parse(release, current: "0.2.0") else { throw Fail() }
         #expect(found.version == "0.2.1")
         #expect(found.dmg.lastPathComponent == "Slate-macOS.dmg")
         #expect(found.page.lastPathComponent == "v0.2.1")
     }
 
-    @Test func sameOrOlderIsIgnored() {
-        #expect(Updater.parse(release, current: "0.2.1") == nil)
-        #expect(Updater.parse(release, current: "0.10.0") == nil) // numeric, not string, compare
+    @Test func sameOrOlderIsUpToDate() {
+        for current in ["0.2.1", "0.10.0"] { // numeric, not string, compare
+            guard case .upToDate = Updater.parse(release, current: current) else { Issue.record("\(current)"); return }
+        }
     }
 
-    @Test func noDMGOrGarbageIsIgnored() {
+    @Test func newerWithoutDMGIsUpToDateAndGarbageIsFailed() {
         let noDMG = Data(#"{"tag_name": "v9.0.0", "html_url": "https://x/y", "assets": []}"#.utf8)
-        #expect(Updater.parse(noDMG, current: "0.2.0") == nil)
-        #expect(Updater.parse(Data("rate limited".utf8), current: "0.2.0") == nil)
+        guard case .upToDate = Updater.parse(noDMG, current: "0.2.0") else { Issue.record("noDMG"); return }
+        guard case .failed = Updater.parse(Data("rate limited".utf8), current: "0.2.0") else { Issue.record("garbage"); return }
     }
+
+    struct Fail: Error {}
 }

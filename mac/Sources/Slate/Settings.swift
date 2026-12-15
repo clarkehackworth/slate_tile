@@ -106,29 +106,38 @@ struct SettingsView: View {
 }
 
 private struct VersionTab: View {
-    @State private var status = ""
+    @State private var result: Updater.Check?
 
     var body: some View {
         Form {
+            LabeledContent("Name", value: "Slate Tile")
             LabeledContent("Version", value: Updater.current)
             LabeledContent("Author", value: "Clarke Hackworth")
             LabeledContent("GitHub") {
                 Link("clarkehackworth/slate_tile", destination: URL(string: "https://github.com/clarkehackworth/slate_tile")!)
             }
-            LabeledContent("") {
+            LabeledContent("Updates") {
                 HStack {
-                    Button("Update") {
-                        status = "Checking…"
-                        Updater.check(none: { status = "You're up to date (or the check failed)." }) { release in
-                            status = "Version \(release.version) is available."
-                            Updater.prompt(release)
-                        }
+                    switch result {
+                    case nil: Text("Checking…").foregroundStyle(.secondary)
+                    case .upToDate: Text("Up to date").foregroundStyle(.secondary)
+                    case .failed:
+                        Text("Couldn't check for updates").foregroundStyle(.secondary)
+                        Button("Retry", action: check)
+                    case .available(let release)?:
+                        Text("Version \(release.version) is available").foregroundStyle(.secondary)
+                        Button("Update") { Updater.prompt(release) }
                     }
-                    Text(status).foregroundStyle(.secondary)
                 }
             }
         }
         .formStyle(.grouped)
+        .onAppear(perform: check)
+    }
+
+    private func check() {
+        result = nil
+        Updater.check { result = $0 }
     }
 }
 

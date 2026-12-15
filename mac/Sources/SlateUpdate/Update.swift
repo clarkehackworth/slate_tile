@@ -18,26 +18,32 @@ public enum Updater {
 
     public static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
-    /// Calls back on the main thread: `found` when a newer release with a DMG exists, else `none`.
-    public static func check(none: @escaping () -> Void = {}, _ found: @escaping (Release) -> Void) {
+    public enum Check { case available(Release), upToDate, failed }
+
+    /// Calls back on the main thread. `.failed` means the lookup itself failed
+    /// (offline, rate limited, unreadable reply), never "no new version".
+    public static func check(_ done: @escaping (Check) -> Void) {
         let api = URL(string: "https://api.github.com/repos/clarkehackworth/slate_tile/releases/latest")!
-        URLSession.shared.dataTask(with: api) { data, _, _ in
-            let release = data.flatMap { parse($0) }
-            DispatchQueue.main.async { release.map(found) ?? none() }
+        URLSession.shared.dataTask(with: api) { data, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            let result = ok ? data.map { parse($0) } ?? .failed : .failed
+            DispatchQueue.main.async { done(result) }
         }.resume()
     }
 
-    public static func parse(_ data: Data, current: String = Updater.current) -> Release? {
+    /// `.available` only for a newer release that has an installable DMG; a newer
+    /// tag whose DMG isn't uploaded yet counts as up to date.
+    public static func parse(_ data: Data, current: String = Updater.current) -> Check {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tag = json["tag_name"] as? String,
-              let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
+              let tag = json["tag_name"] as? String else { return .failed }
+        let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        guard version.compare(current, options: .numeric) == .orderedDescending else { return .upToDate }
+        guard let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
               let assets = json["assets"] as? [[String: Any]],
               let dmg = assets.lazy.compactMap({ $0["browser_download_url"] as? String })
                   .first(where: { $0.hasSuffix(".dmg") }).flatMap(URL.init(string:))
-        else { return nil }
-        let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-        guard version.compare(current, options: .numeric) == .orderedDescending else { return nil }
-        return Release(version: version, dmg: dmg, page: page)
+        else { return .upToDate }
+        return .available(Release(version: version, dmg: dmg, page: page))
     }
 }
 

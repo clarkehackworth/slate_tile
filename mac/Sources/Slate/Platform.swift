@@ -566,7 +566,10 @@ final class Platform {
             var pid: pid_t = 0
             if AXUIElementGetPid(element, &pid) == .success { track(element, pid, isNew: true) }
         case kAXFocusedWindowChangedNotification:
-            if let id = element.windowID, windows[id] != nil { js("slate.focused(\(id))") }
+            // The element should be the window; if the app sent itself, ask which window has focus.
+            let focused = element.windowID.flatMap { windows[$0] != nil ? $0 : nil } ?? focusedWindow()
+            NSLog("Slate: focus changed -> %@ (element id %@)", String(describing: focused), String(describing: element.windowID))
+            if let focused { js("slate.focused(\(focused))") }
             queueReflow() // a stacked layout brings the focused window forward
         case kAXUIElementDestroyedNotification:
             if let id { remove(id) }

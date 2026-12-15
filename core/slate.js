@@ -335,6 +335,9 @@ export class Slate {
 
     _focus(id) {
         this.platform.focus(id);
+        // Don't wait for the platform to report the focus back: a stacked layout
+        // moves this window to the main slot now, in the reflow that follows.
+        this.focused(id);
         const frame = this.platform.window(id)?.frame;
         if (this.config.mouseFollowsFocus && frame)
             this.platform.warpPointer({x: frame.x + frame.w / 2, y: frame.y + frame.h / 2});
