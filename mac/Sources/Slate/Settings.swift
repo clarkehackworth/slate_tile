@@ -5,6 +5,7 @@
 import AppKit
 import Carbon
 import ServiceManagement
+import SlateUpdate
 import SwiftUI
 
 struct Config: Codable, Equatable {
@@ -97,9 +98,37 @@ struct SettingsView: View {
             WorkspacesTab(settings: settings).tabItem { Label("Spaces", systemImage: "display.2") }
             WindowsTab(settings: settings).tabItem { Label("Windows", systemImage: "macwindow.on.rectangle") }
             ShortcutsTab(settings: settings).tabItem { Label("Shortcuts", systemImage: "keyboard") }
+            VersionTab().tabItem { Label("Version", systemImage: "info.circle") }
         }
         .padding()
         .frame(width: 560, height: 560)
+    }
+}
+
+private struct VersionTab: View {
+    @State private var status = ""
+
+    var body: some View {
+        Form {
+            LabeledContent("Version", value: Updater.current)
+            LabeledContent("Author", value: "Clarke Hackworth")
+            LabeledContent("GitHub") {
+                Link("clarkehackworth/slate_tile", destination: URL(string: "https://github.com/clarkehackworth/slate_tile")!)
+            }
+            LabeledContent("") {
+                HStack {
+                    Button("Update") {
+                        status = "Checking…"
+                        Updater.check(none: { status = "You're up to date (or the check failed)." }) { release in
+                            status = "Version \(release.version) is available."
+                            Updater.prompt(release)
+                        }
+                    }
+                    Text(status).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 

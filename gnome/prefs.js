@@ -1,7 +1,9 @@
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
+import Soup from 'gi://Soup?version=3.0';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {layoutSvg} from './core/layouts.js';
@@ -97,6 +99,45 @@ export default class SlatePreferences extends ExtensionPreferences {
         window.add(this._layoutsPage(window, settings));
         window.add(this._workspacesPage(settings));
         window.add(this._windowsPage(settings));
+        window.add(this._versionPage());
+    }
+
+    _versionPage() {
+        const repo = 'https://github.com/clarkehackworth/slate_tile';
+        const version = this.metadata['version-name'];
+        const page = new Adw.PreferencesPage({title: 'Version', icon_name: 'help-about-symbolic'});
+        const group = new Adw.PreferencesGroup();
+        page.add(group);
+        const info = (title, subtitle) => group.add(new Adw.ActionRow({title, subtitle, subtitle_selectable: true}));
+        info('Version', version);
+        info('Author', 'Clarke Hackworth');
+        const link = new Adw.ActionRow({title: 'GitHub', subtitle: repo, activatable: true});
+        link.connect('activated', () => Gtk.show_uri(null, repo, Gdk.CURRENT_TIME));
+        group.add(link);
+
+        const status = new Gtk.Label({css_classes: ['dim-label']});
+        const button = new Gtk.Button({label: 'Update', valign: Gtk.Align.CENTER});
+        const row = new Adw.ActionRow({title: 'Updates'});
+        row.add_suffix(status);
+        row.add_suffix(button);
+        group.add(row);
+        // ponytail: the extension can't replace itself (needs a shell restart), so Update opens the releases page.
+        const releases = `${repo}/releases/latest`;
+        button.connect('clicked', () => Gtk.show_uri(null, releases, Gdk.CURRENT_TIME));
+        status.label = 'Checking…';
+        const session = new Soup.Session({timeout: 10});
+        const msg = Soup.Message.new('GET', 'https://api.github.com/repos/clarkehackworth/slate_tile/releases/latest');
+        session.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (_s, res) => {
+            try {
+                const tag = JSON.parse(new TextDecoder().decode(session.send_and_read_finish(res).get_data())).tag_name;
+                const latest = tag.replace(/^v/, '');
+                status.label = latest.localeCompare(version, undefined, {numeric: true}) > 0
+                    ? `Version ${latest} is available` : 'Up to date';
+            } catch {
+                status.label = "Couldn't check for updates";
+            }
+        });
+        return page;
     }
 
     _layoutsPage(window, settings) {

@@ -18,12 +18,12 @@ public enum Updater {
 
     public static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
-    /// Calls back on the main thread only when a newer release with a DMG exists.
-    public static func check(_ found: @escaping (Release) -> Void) {
+    /// Calls back on the main thread: `found` when a newer release with a DMG exists, else `none`.
+    public static func check(none: @escaping () -> Void = {}, _ found: @escaping (Release) -> Void) {
         let api = URL(string: "https://api.github.com/repos/clarkehackworth/slate_tile/releases/latest")!
         URLSession.shared.dataTask(with: api) { data, _, _ in
-            guard let data, let release = parse(data) else { return }
-            DispatchQueue.main.async { found(release) }
+            let release = data.flatMap { parse($0) }
+            DispatchQueue.main.async { release.map(found) ?? none() }
         }.resume()
     }
 
