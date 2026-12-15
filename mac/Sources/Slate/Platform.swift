@@ -120,6 +120,7 @@ final class Platform {
     private var apps: [pid_t: (observer: AXObserver, element: AXUIElement)] = [:]
     private var windows: [CGWindowID: (element: AXUIElement, pid: pid_t)] = [:]
     private var dragging: [CGWindowID: Bool] = [:] // window being moved by the mouse -> was it resized
+    private var placed: [CGWindowID: CGRect] = [:]     // where Slate last put each window, to tell its moves from the user's
     private var throwing: Set<CGWindowID> = []     // windows Slate itself is dragging to another space
     private var reflowQueued = false
     private var savedMonitors = ""
@@ -273,6 +274,8 @@ final class Platform {
         fn("setFrame", { [unowned self] id, r in
             let rect = CGRect(r)
             windows[id.toUInt32()]?.element.setFrame(rect)
+            // Read back what the window took: one with a minimum size ends up bigger than asked.
+            placed[id.toUInt32()] = windows[id.toUInt32()]?.element.frame ?? rect
             windowCache[id.toUInt32()]?["frame"] = rect.dict
         } as @convention(block) (JSValue, JSValue) -> Void)
         fn("focus", { [unowned self] in focus($0.toUInt32()) } as @convention(block) (JSValue) -> Void)
@@ -575,12 +578,20 @@ final class Platform {
             if let id { remove(id) }
         case kAXMovedNotification, kAXResizedNotification:
             // Our own setFrame calls land here too; only mouse-driven changes count.
-            if let id, !throwing.contains(id), NSEvent.pressedMouseButtons & 1 != 0 {
+            // Clicking a window behind in a fan makes Slate re-place (and resize) it
+            // while the button is still down, which must not look like a drag or resize.
+            if let id, !throwing.contains(id), NSEvent.pressedMouseButtons & 1 != 0,
+               !Self.near(element.frame, placed[id]) {
                 dragging[id] = (dragging[id] ?? false) || notification == kAXResizedNotification
             }
         default:
             queueReflow()
         }
+    }
+
+    private static func near(_ a: CGRect?, _ b: CGRect?) -> Bool {
+        guard let a, let b else { return false }
+        return abs(a.minX - b.minX) < 3 && abs(a.minY - b.minY) < 3 && abs(a.width - b.width) < 3 && abs(a.height - b.height) < 3
     }
 
     private func queueReflow() {
