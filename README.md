@@ -7,13 +7,16 @@ platform is a thin shell around it.
 | Platform | Status |
 |---|---|
 | GNOME Shell 51 (Wayland) | Working: `gnome/` |
-| macOS 13+ | Scaffolded, untested: `mac/` |
+| macOS 13+ | Working: `mac/` |
 | Windows | Not started |
 
 ## macOS
 
-On a Mac with the Xcode command line tools (not yet built or tested; see
-[mac/README.md](mac/README.md) before the first build):
+Download `Slate-macOS.dmg` from the
+[latest release](https://github.com/clarkehackworth/slate_tile/releases/latest)
+and drag Slate to Applications; it updates itself from there. To build it
+yourself, on a Mac with the Xcode command line tools (see
+[mac/README.md](mac/README.md)):
 
     make mac
     open mac/build/Slate.app

@@ -1,11 +1,10 @@
 # Slate for macOS: build notes
 
-**Status: compiles, never run.** It was written on Linux. GitHub Actions
+**Status: working.** It is built and tested on macOS. GitHub Actions
 (`.github/workflows/mac.yml`) builds it on every push to main and keeps
-`Slate.zip` as an artifact; the first build compiled without errors or
-warnings. Nobody has launched it yet, so everything below "Check first" still
-needs checking on a real Mac. The JavaScript side (`glue.js` plus `core/`) is
-tested: `node --test` from the repo root runs `test/mac-glue.test.js`.
+`Slate.dmg` as an artifact; releases attach that DMG, and the app updates itself from them. The JavaScript side (`glue.js` plus `core/`) is tested too:
+`node --test` from the repo root runs `test/mac-glue.test.js`, and `swift test`
+in `mac/` covers the updater.
 
 ## Build and run
 
@@ -25,13 +24,15 @@ terminal app.
 | `Sources/Slate/Platform.swift` | The `platform` object for `core/slate.js`: Accessibility API, spaces, focus, events, layout-file watching, app-space restore |
 | `Sources/Slate/main.swift` | Menu bar icon and menu, Accessibility prompt, starts Platform |
 | `Sources/Slate/Settings.swift` | Config model (`~/.config/slate/settings.json`) and the SwiftUI settings window |
-| `Sources/Slate/LayoutEditor.swift` | The layout editor sheet (New Layout / Edit on the Layouts tab): a form built from `layoutOptions()` and a preview from `layoutPreview()` in `glue.js`. **Written on Linux, not yet compiled** |
+| `Sources/Slate/LayoutEditor.swift` | The layout editor sheet (New Layout / Edit on the Layouts tab): a form built from `layoutOptions()` and a preview from `layoutPreview()` in `glue.js`. |
 | `Sources/Slate/Hotkeys.swift` | Carbon global hotkeys, GNOME-style accelerator strings, shortcut recorder helpers |
 | `glue.js` | Runs in JavaScriptCore after `core/` (imports/exports stripped): builds the Slate, plus helpers the Swift side calls |
 
-## Check first, in order of risk
+## Fragile spots, in order of risk
 
-1. **The JS bridge works.** It compiles, but the `@convention(block)` closures
+These lean on private or timing-dependent macOS behavior, so check them first after a macOS update.
+
+1. **The JS bridge.** The `@convention(block)` closures
    handed to JavaScriptCore through `unsafeBitCast` in `Platform.native()` and the
    `dlsym`'d private function types can only fail at run time. On launch, `native.*` calls must reach Swift and
    return proper values (arrays/objects, `null` rather than `undefined` where
