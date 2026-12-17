@@ -3,7 +3,7 @@
   "name": "Slate Tile",
   "description": "Automatic tiling window manager.",
   "shell-version": ["51"],
-  "version-name": "0.2.4",
+  "version-name": "0.2.5",
   "session-modes": ["user", "unlock-dialog"],
   "settings-schema": "org.gnome.shell.extensions.slate"
 }
