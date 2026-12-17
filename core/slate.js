@@ -45,6 +45,8 @@ export const COMMANDS = [
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const inset = (r, d) => ({...r, x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d});
 const contains = (r, p) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+// How much of a pane's width (or height) at each end counts as its edge.
+const EDGE = 0.12;
 const mod = (i, n) => ((i % n) + n) % n;
 
 export class Slate {
@@ -91,6 +93,8 @@ export class Slate {
     // where the window it was dropped on is.
     dragEnded(id, point) {
         const group = this._groupOf(id);
+        if (this._dropOnEdge(group, id, point))
+            return;
         const target = group?.assignments?.find(a => a.id !== id && contains(a.rect, point));
         if (!target)
             return;
@@ -100,6 +104,30 @@ export class Slate {
         this.paneOf.set(id, to);
         this.order = this.order.filter(other => other !== id);
         this.order.splice(this.order.indexOf(target.id), 0, id);
+    }
+
+    // In a nested layout, a window dropped on the edge strip of a pane (the
+    // side the outer layout splits along) gets a new pane of its own there.
+    // True if it did.
+    // ponytail: the new pane copies the one it was dropped beside; empty panes
+    // stay (and are filled first by new windows), they are not removed.
+    _dropOnEdge(group, id, point) {
+        if (!group?.layout?.addPane)
+            return false;
+        const a = group.assignments?.find(other => other.rect.outer && contains(other.rect.outer, point));
+        if (!a)
+            return false;
+        const o = a.rect.outer;
+        const [pos, dim] = (o.axis ?? (group.area.w >= group.area.h ? 'x' : 'y')) === 'x' ? ['x', 'w'] : ['y', 'h'];
+        const at = (point[pos] - o[pos]) / o[dim];
+        if (at >= EDGE && at <= 1 - EDGE)
+            return false;
+        const ref = +`${a.rect.pane}`.split('.')[0];
+        const mine = group.assignments.filter(other => `${other.rect.pane}`.split('.')[0] == this.paneOf.get(id));
+        if (ref === this.paneOf.get(id) && mine.length === 1)
+            return false;   // alone in its pane already
+        this.paneOf.set(id, group.layout.addPane(group.state, ref, at > 0.5));
+        return true;
     }
 
     // The user resized a tiled window to `frame`: move the pane boundary by as much

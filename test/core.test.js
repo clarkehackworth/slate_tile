@@ -575,3 +575,19 @@ test('every command has a keybinding in the GNOME schema, and vice versa', () =>
         .filter(name => !['layouts', 'float-classes', 'app-workspace-exclude'].includes(name));
     assert.deepEqual(bindings.sort(), [...COMMANDS].sort());
 });
+
+test('panes: dropping on a pane edge makes a new pane of the outer layout there', () => {
+    const {slate, frame} = fake(4);
+    const col = {type: 'paned', axis: 'y'};
+    slate.config.available = {...LAYOUTS, cols: makeLayout({name: 'Cols', type: 'paned', axis: 'x', main: 'x', sec: 'x', count: 1, panes: [col, col]})};
+    slate.command('select-column-layout');
+    slate.monitors.mon0.layout = 'cols';
+    slate.reflow();                                     // 1,3 | 2,4 : 500 wide each; dropped beside 2,4 makes 3 a column of its own
+    slate.dragEnded(3, {x: 505, y: 600});               // left edge of the right pane
+    slate.reflow();
+    assert.deepEqual([1, 2, 3, 4].map(id => frame(id).x), [0, 750, 500, 750]);
+    slate.dragEnded(1, {x: 995, y: 100});               // right edge of the screen
+    slate.reflow();
+    assert.deepEqual([1, 2, 3, 4].map(id => frame(id).x), [750, 500, 0, 500]);
+    assert.equal(frame(1).w, 250);
+});

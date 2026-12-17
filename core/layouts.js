@@ -210,18 +210,22 @@ function nested(outer, def) {
     return {
         ...outer,
         stacked: panes.some(pane => pane.stacked),
+        // Panes dragged out of the layout (see addPane) are listed after the
+        // file's own in state.panes[p].like, which says whose layout they use.
         frames(n, frame, state, assign, shrinkSingle) {
-            const at = Array.from({length: n}, (_, i) => panes[assign?.[i]] ? assign[i] : undefined);
-            const sizes = panes.map((_, p) => at.filter(q => q === p).length);
+            const order = state.order ?? panes.map((_, i) => i);
+            const def = p => panes[state.panes?.[p]?.like ?? p];
+            const at = Array.from({length: n}, (_, i) => order.includes(assign?.[i]) ? assign[i] : undefined);
+            const sizes = Object.fromEntries(order.map(p => [p, at.filter(q => q === p).length]));
             at.forEach((p, i) => {
                 if (p === undefined)
-                    sizes[at[i] = sizes.indexOf(Math.min(...sizes))]++;
+                    sizes[at[i] = order.reduce((a, b) => sizes[b] < sizes[a] ? b : a)]++;
             });
-            const used = sizes.map((size, p) => size ? p : -1).filter(p => p >= 0);
+            const used = order.filter(p => sizes[p]);
             // Shrink single: all windows in one pane still leave room for
             // another, as if it held a window too.
             if (shrinkSingle && used.length === 1)
-                used.splice(used[0] ? 0 : 1, 0, used[0] ? 0 : 1);
+                used.splice(order.indexOf(used[0]) ? 0 : 1, 0, order.find(p => p !== used[0]));
             const regions = outer.frames(used.length, frame, state);
             if (!regions)
                 return null;
@@ -232,18 +236,29 @@ function nested(outer, def) {
                     return;
                 const {x, y, w, h} = regions[j];
                 area[p] = {x, y, w, h};
-                inner[p] = panes[p].frames(sizes[p], area[p], state.panes?.[p] ?? {count: panes[p].count, ratio: panes[p].ratio});
+                inner[p] = def(p).frames(sizes[p], area[p], state.panes?.[p] ?? {count: def(p).count, ratio: def(p).ratio});
             });
             return at.map(p => {
                 const r = inner[p].shift();
-                return {...r, stacked: r.stacked ?? panes[p].stacked, area: r.area ?? area[p],
+                return {...r, stacked: r.stacked ?? def(p).stacked, area: r.area ?? area[p],
                     pane: r.pane === undefined ? p : `${p}.${r.pane}`, outer: regions[used.indexOf(p)]};
             });
         },
         paneState(state, path) {
             const [p, ...rest] = `${path}`.split('.');
-            const own = (state.panes ??= {})[p] ??= {count: panes[p].count, ratio: panes[p].ratio};
-            return rest.length ? panes[p].paneState(own, rest.join('.')) : own;
+            const def = panes[state.panes?.[p]?.like ?? p];
+            const own = (state.panes ??= {})[p] ??= {count: def.count, ratio: def.ratio};
+            return rest.length ? def.paneState(own, rest.join('.')) : own;
+        },
+        // A new pane, a copy of pane `ref`, next to it in the outer layout.
+        // Returns its number, for Slate to put a window in.
+        addPane(state, ref, after) {
+            const order = state.order ??= panes.map((_, i) => i);
+            const id = Math.max(...order) + 1;
+            const like = state.panes?.[ref]?.like ?? ref;
+            (state.panes ??= {})[id] = {count: panes[like].count, ratio: panes[like].ratio, like};
+            order.splice(order.indexOf(ref) + (after ? 1 : 0), 0, id);
+            return id;
         },
     };
 }

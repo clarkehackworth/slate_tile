@@ -131,7 +131,9 @@ through on its own by focus next / previous. Focus main goes to the first
 pane's main window and, from there, on to the next pane's. A window stays in
 its pane: drag it onto another pane to move it there (dropped within its own
 pane it trades places, as in any layout), and a new window joins the emptiest
-pane. Swap next / previous trade places, and panes, with the neighbour.
+pane. Drop a window on the outer edge of a pane (the outer 12% on the side the
+outer layout splits along) to give it a new pane of its own there, a copy of
+that pane's layout. Swap next / previous trade places, and panes, with the neighbour.
 
 `count` and `ratio` set the starting number of main windows and main pane size. Left out,
 they are 1 and 0.5 (0.8 for a `fan`).
