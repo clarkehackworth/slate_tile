@@ -179,6 +179,7 @@ final class Platform {
         // button is down, and act when it comes up.
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [unowned self] _ in
             let pointer = NSScreen.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
+            let hadDrag = !dragging.isEmpty
             for (id, resized) in dragging where windows[id] != nil {
                 if resized, let f = windows[id]?.element.frame {
                     js("slate.resized(\(id), \(js: f.dict))")
@@ -186,8 +187,12 @@ final class Platform {
                     js("slate.dragEnded(\(id), {x: \(pointer.x), y: \(pointer.y)})")
                 }
             }
-            if !dragging.isEmpty { queueReflow() }
             dragging = [:]
+            DispatchQueue.main.async { [unowned self] in
+                let focused = NSWorkspace.shared.frontmostApplication.flatMap { frontmostWindow(for: $0) } ?? focusedWindow()
+                if let focused { js("slate.focused(\(focused))") }
+                if hadDrag || focused != nil { queueReflow() }
+            }
         }
 
         for app in NSWorkspace.shared.runningApplications { observe(app, isNew: false) }
@@ -362,10 +367,22 @@ final class Platform {
     }
 
     private func focusedWindow() -> CGWindowID? {
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              let w: AXUIElement = AXUIElementCreateApplication(app.processIdentifier).attr(kAXFocusedWindowAttribute),
-              let id = w.windowID, windows[id] != nil else { return nil }
-        return id
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        if let w: AXUIElement = AXUIElementCreateApplication(app.processIdentifier).attr(kAXFocusedWindowAttribute),
+           let id = w.windowID, windows[id] != nil {
+            return id
+        }
+        return frontmostWindow(for: app)
+    }
+
+    private func frontmostWindow(for app: NSRunningApplication) -> CGWindowID? {
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return info.lazy.compactMap { entry -> CGWindowID? in
+            guard (entry[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier,
+                  let id = (entry[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  self.windows[id] != nil else { return nil }
+            return id
+        }.first
     }
 
     // Since macOS 14 an app can't simply take focus for another, so this does
