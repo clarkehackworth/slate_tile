@@ -5,6 +5,8 @@
 //                            or "menu" to open the panel menu and report its labels;
 //                            or "drag <window title> <x> <y>" to hold it there with
 //                            Super and the mouse, and "drop" to let go;
+//                            or "pull <x> <y> <to x> <to y>" to drag the mouse, as
+//                            from a window's edge to resize it;
 //                            consumed when read
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -24,7 +26,7 @@ export default class Probe extends Extension {
                 const name = new TextDecoder().decode(bytes).trim();
                 if (name.startsWith('activate '))
                     Main.activateWindow(global.get_window_actors().map(a => a.meta_window).find(w => w.title === name.slice(9)));
-                else if (name.startsWith('drag ') || name === 'drop')
+                else if (/^(drag |pull |drop$)/.test(name))
                     this._mouse(...name.split(' '));
                 else if (name === 'menu') {
                     slate._indicator.menu.open();
@@ -49,7 +51,7 @@ export default class Probe extends Extension {
         });
     }
 
-    _mouse(action, title, x, y) {
+    _mouse(action, ...args) {
         const seat = global.stage.context.get_backend().get_default_seat();
         this._pointer ??= seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         this._keyboard ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
@@ -57,7 +59,20 @@ export default class Probe extends Extension {
         const move = (px, py) => steps.push(() => this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), px, py));
         const button = state => steps.push(() => this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, state));
         const key = state => steps.push(() => this._keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Super_L, state));
-        if (action === 'drag') {
+        if (action === 'pull') {
+            const [x, y, toX, toY] = args.map(Number);
+            move(x - 3, y);
+            move(x, y);
+            for (let i = 0; i < 5; i++)     // let the window notice the pointer
+                move(x, y);
+            button(Clutter.ButtonState.PRESSED);
+            for (let i = 0; i < 5; i++)     // a window that asks to be resized takes a moment
+                move(x, y);
+            for (let i = 1; i <= 5; i++)
+                move(x + (toX - x) * i / 5, y + (toY - y) * i / 5);
+            button(Clutter.ButtonState.RELEASED);
+        } else if (action === 'drag') {
+            const [title, x, y] = args;
             const r = global.get_window_actors().map(a => a.meta_window).find(w => w.title === title).get_frame_rect();
             const [cx, cy] = [r.x + r.width / 2, r.y + r.height / 2];
             move(cx, cy);

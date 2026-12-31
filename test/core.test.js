@@ -82,13 +82,13 @@ test('three column layouts place the main column and never overlap', () => {
 
 test('fan gives every window the main width, each one step further out', () => {
     const xw = key => LAYOUTS[key].frames(3, SCREEN, {count: 1, ratio: 0.8}).map(r => [r.x, r.y, r.w, r.h]);
-    assert.deepEqual(xw('fan-right'), [[384, 30, 1536, 1050], [192, 51, 1536, 1008], [0, 72, 1536, 966]]);
-    assert.deepEqual(xw('fan'), [[0, 30, 1536, 1050], [192, 51, 1536, 1008], [384, 72, 1536, 966]]);
+    assert.deepEqual(xw('fan'), [[384, 30, 1536, 1050], [192, 51, 1536, 1029], [0, 72, 1536, 1008]]);
+    assert.deepEqual(xw('fan-left'), [[0, 30, 1536, 1050], [192, 51, 1536, 1029], [384, 72, 1536, 1008]]);
     assert.deepEqual(xw('fan-top'), [[0, 30, 1920, 840], [38, 135, 1844, 840], [77, 240, 1766, 840]]);
     assert.deepEqual(xw('fan-bottom'), [[0, 240, 1920, 840], [38, 135, 1844, 840], [77, 30, 1766, 840]]);
     assert.equal(LAYOUTS['fan-top'].frames(2, SCREEN, {count: 1, ratio: 0.8})[1].axis, 'y');
-    assert.deepEqual(LAYOUTS['fan-right'].frames(1, SCREEN, {count: 1, ratio: 0.8}), [{...SCREEN, main: true, axis: undefined, span: 1}]);
-    assert.equal(LAYOUTS['fan-right'].ratio, 0.8);
+    assert.deepEqual(LAYOUTS.fan.frames(1, SCREEN, {count: 1, ratio: 0.8}), [{...SCREEN, main: true, axis: undefined, span: 1, max: 0.99}]);
+    assert.equal(LAYOUTS.fan.ratio, 0.95);
     // Left out of the file, a fan's ratio is 0.8 (any other layout's 0.5), in a pane too.
     assert.equal(makeLayout({name: 'x', type: 'fan'}).ratio, 0.8);
     assert.deepEqual(makeLayout({name: 'x', type: 'two-pane', panes: [{type: 'fan', mainLast: true}, {type: 'fan'}]})
@@ -180,7 +180,7 @@ test('OPTIONS lists every type, and every choice in it makes a layout', () => {
     for (const [type, options] of Object.entries(OPTIONS)) {
         for (const [key, [label, kind]] of Object.entries(options)) {
             assert.ok(label);
-            const values = typeof kind === 'object' ? Object.keys(kind) : {bool: [true], ratio: [0.3], count: [2], fraction: [0.2], share: [0, 0.1]}[kind];
+            const values = typeof kind === 'object' ? Object.keys(kind) : {bool: [true], ratio: [0.3], size: [0.99], count: [2], fraction: [0.2], share: [0, 0.1]}[kind];
             for (const value of values)
                 assert.ok(makeLayout({name: 'x', type, [key]: value}).frames(3, SCREEN, {count: 1, ratio: 0.5}), `${type} ${key}`);
         }
@@ -270,7 +270,8 @@ test('focus and swap commands walk the tiling order', () => {
 
 test('fan: the focused window is pulled to the top, the rest keep their order', () => {
     const {p, slate, frame} = fake(4);
-    slate.config.layouts = ['fan-right'];
+    slate.config.layouts = ['fan'];
+    slate._group(0, 0).state.ratio = 0.8;
     slate.add(9);                           // a window in another space stays where it is in the order
     p.windows.set(9, {screen: 0, space: 1, tileable: true, frame: {}});
     slate.order = [1, 9, 2, 3, 4];
@@ -286,7 +287,7 @@ test('fan: the focused window is pulled to the top, the rest keep their order', 
     click(3);
     assert.deepEqual(slate.order, [3, 9, 1, 2, 4]);
     assert.deepEqual(p.stacking, [3, 1, 2, 4]);
-    assert.deepEqual([3, 1, 2, 4].map(id => frame(id)), [200, 133, 67, 0].map((x, i) => ({x, y: 16 * i, w: 800, h: 800 - 32 * i})));
+    assert.deepEqual([3, 1, 2, 4].map(id => frame(id)), [200, 133, 67, 0].map((x, i) => ({x, y: 16 * i, w: 800, h: 800 - 16 * i})));
     click(3);                               // already on top
     assert.deepEqual(slate.order, [3, 9, 1, 2, 4]);
 
@@ -432,7 +433,7 @@ test('layout commands change the layout for that space only', () => {
     assert.deepEqual(frame(1), {x: 0, y: 0, w: 1000, h: 400});
     slate.command('cycle-layout-backward');
     slate.command('cycle-layout-backward');
-    assert.equal(p.messages.at(-1), 'Column');
+    assert.equal(p.messages.at(-1), 'Column Fans');
     slate.command('select-fullscreen-layout');
     assert.deepEqual(frame(3), {x: 0, y: 0, w: 1000, h: 800});
     slate.command('select-row-layout');     // not in the configured list
@@ -637,7 +638,7 @@ test('panes: a new pane lands on the side of the pane it was dropped on', () => 
     f.p.screens = () => [{id: 0, key: 'mon0', name: 'm', frame: {x: 0, y: 0, w: 600, h: 1000}}];
     f.slate.paneOf.set(2, 0);
     f.slate.reflow();
-    assert.deepEqual(f.drop(2, 595, 500), {made: true, x: 300, y: 0, w: 300, h: 1000});
+    assert.deepEqual(f.drop(2, 595, 500), {made: false, x: 300, y: 0, w: 300, h: 1000});
     // Panes that overlap leave no room for another.
     f = fans({type: 'fan'}, 2, 4);
     assert.equal(f.drop(3, 995, 400).made, false);
@@ -670,7 +671,7 @@ test('panes: a pane made by dragging goes with its last window, not a minimized 
     f.slate.reflow();
     assert.equal(f.slate.paneOf.get(3), 2);
     f.drop(3, 250, 400);                                            // back into the first
-    assert.deepEqual([state().order, state().panes], [[0, 1], {}]);
+    assert.deepEqual([state().order, state().panes], [[0, 1], undefined]);
     // The file's own panes stay when empty, for the next window.
     f.drop(1, 750, 400);
     f.drop(3, 750, 400);
@@ -685,4 +686,70 @@ test('dropRect shows the tile to trade places with, inside the margin', () => {
     assert.equal(slate.dropRect(1, {x: 100, y: 300}), null);
     slate.enabled = false;
     assert.equal(slate.dropRect(1, {x: 700, y: 300}), null);
+});
+
+test('panes: pulling the column edge of a window behind in a fan resizes the column, not the fan', () => {
+    const setup = () => {
+        const {slate, frame} = fake(4);
+        const fan = {type: 'fan', mainLast: true};
+        slate.config.available = {cols: makeLayout({name: 'Cols', type: 'paned', main: 'x', sec: 'x', panes: [fan, fan]})};
+        slate.config.layouts = ['cols'];
+        slate.reflow();                                 // 1 3 | 2 4; 4 behind at 500, 2 in front at 600
+        assert.deepEqual([frame(4).x, frame(2).x], [500, 600]);
+        slate.focused(4);                               // the press brings it to the front
+        slate.reflow();
+        assert.equal(frame(4).x, 600);
+        return {slate, frame, state: slate._group(0, 0).state};
+    };
+    let {slate, frame, state} = setup();
+    slate.resized(4, {...frame(4), x: 500, w: 500}, {x: 495, y: 400}, {x: 395, y: 400});
+    assert.equal(state.ratio.toFixed(2), '0.40');
+    assert.equal(state.panes, undefined);
+    // Taken by its edge inside the column, it is still the fan that changes.
+    ({slate, frame, state} = setup());
+    slate.resized(4, {...frame(4), x: 550, w: 450}, {x: 598, y: 400}, {x: 548, y: 400});
+    assert.equal(state.ratio, 0.5);
+    assert.equal(state.panes[1].ratio.toFixed(2), '0.90');
+    // The edge of the screen is no boundary.
+    ({slate, frame, state} = setup());
+    slate.resized(4, {...frame(4), w: 350}, {x: 998, y: 400}, {x: 948, y: 400});
+    assert.equal(state.ratio, 0.5);
+});
+
+test('the windows of a fan can go up to 0.99 of the screen, a main pane to 0.9', () => {
+    assert.deepEqual(['fan', 'paned'].map(type => makeLayout({name: 'x', type, ratio: 1}).ratio), [0.99, 0.9]);
+    const {slate, frame} = fake(4);
+    slate.config.available = {...LAYOUTS, cols: makeLayout({name: 'Cols', type: 'paned', panes: [{type: 'fan'}, {type: 'fan'}]})};
+    slate.config.layouts = ['fan', 'tall', 'cols'];
+    const ratio = () => slate._group(0, 0).state.ratio;
+    for (const [layout, max] of [['fan', 0.99], ['tall', 0.9], ['cols', 0.9]]) {
+        slate.monitors.mon0.layout = layout;
+        for (let i = 0; i < 12; i++)
+            slate.command('expand-main');
+        assert.equal(ratio(), max, layout);
+    }
+    slate.resized(1, {...frame(1), w: frame(1).w + 300}, {x: 700, y: 400}, {x: 1000, y: 400});
+    assert.equal(slate._group(0, 0).state.panes[0].ratio, 0.99);
+});
+
+test("panes: dragging out columns uses the file's empty panes first, then plain columns", () => {
+    const f = fans({type: 'paned', main: 'x', sec: 'x'}, 3, 6);     // 1 4 | 2 5 | 3 6
+    const {slate} = f;
+    const rect = id => slate._group(0, 0).assignments.find(a => a.id === id).rect;
+    for (const id of [3, 6])
+        f.drop(id, 250, 400);                                       // empties the third fan
+    assert.deepEqual(f.drop(6, 995, 400), {made: false, x: 750, y: 0, w: 250, h: 800});
+    assert.deepEqual([rect(6).pane, rect(6).stacked], [2, true]);
+    // All three in use: a fourth is a column, which its window fills.
+    assert.deepEqual(f.drop(3, 995, 400), {made: true, x: 833, y: 0, w: 167, h: 800});
+    assert.deepEqual([rect(3).pane, rect(3).stacked, rect(3).w, rect(3).h], [3, false, 167, 800]);
+    assert.equal(f.drop(4, 910, 400).made, false);                  // another window joins it, side by side
+    assert.deepEqual([rect(4).x, rect(3).x, rect(3).h], [833, 917, 800]);
+    // A window alone in its pane takes the pane along.
+    f.drop(6, 5, 400);
+    assert.deepEqual([rect(6).pane, rect(6).outer.x, slate._group(0, 0).state.order], [2, 0, [2, 0, 1, 3]]);
+    // Fewer or more panes in the file than when the order was saved.
+    slate._group(0, 0).state.order = [4, 1, 0];
+    slate.reflow();
+    assert.deepEqual(slate._group(0, 0).assignments.length, 6);
 });

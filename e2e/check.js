@@ -92,20 +92,20 @@ try {
         w1: [0, top, 960, h], w2: [960, top, 320, half], w3: [960, top + half, 320, h - half],
     });
     // Fan: w1 on top at the right, w2 and w3 behind it, each a step further left.
-    const fan = Math.round(1280 * 0.8);
-    // Each window behind is 0.02 of the height shorter at the top and the bottom.
+    const fan = Math.round(1280 * 0.95);
+    // Each window behind is 0.02 of the height shorter, at the top.
     const cut = i => Math.round(h * 0.02 * i);
-    const fanAt = (x, i) => [x, top + cut(i), fan, h - 2 * cut(i)];
+    const fanAt = (x, i) => [x, top + cut(i), fan, h - cut(i)];
     await command('select-tall-layout');
     await command('focus-main');
-    await command('select-fan-right-layout');
-    await expectFrames('fan-right overlaps the windows', {w1: fanAt(256, 0), w2: fanAt(128, 1), w3: fanAt(0, 2)});
-    await expectStacking('fan-right stacks them in order', ['w1', 'w2', 'w3']);
+    await command('select-fan-layout');
+    await expectFrames('fan overlaps the windows', {w1: fanAt(64, 0), w2: fanAt(32, 1), w3: fanAt(0, 2)});
+    await expectStacking('fan stacks them in order', ['w1', 'w2', 'w3']);
     await command('activate w3');
-    await expectFrames('a focused window is pulled to the top of the fan', {w3: fanAt(256, 0), w1: fanAt(128, 1), w2: fanAt(0, 2)});
+    await expectFrames('a focused window is pulled to the top of the fan', {w3: fanAt(64, 0), w1: fanAt(32, 1), w2: fanAt(0, 2)});
     await expectStacking('and the others keep their order behind it', ['w3', 'w1', 'w2']);
     await command('focus-cw');
-    await expectFrames('focus-cw sends the top window to the bottom', {w1: fanAt(256, 0), w2: fanAt(128, 1), w3: fanAt(0, 2)});
+    await expectFrames('focus-cw sends the top window to the bottom', {w1: fanAt(64, 0), w2: fanAt(32, 1), w3: fanAt(0, 2)});
     await expectStacking('and restacks', ['w1', 'w2', 'w3']);
     // Nested columns: w1 over w3, and w2. Dragging shows where the window would go.
     await command('select-nest-layout');
@@ -128,7 +128,21 @@ try {
     await expectFrames('dropping there joins it, and the emptied pane goes', {
         w3: [0, top, 640, half], w1: [0, top + half, 640, h - half], w2: nest.w2,
     });
-    await command('select-fan-right-layout');
+    // Columns of fans, w3 in front of w2 in the right one. Pulling the left edge
+    // of w2 brings it to the front, away from that edge, but the column is resized.
+    await command('select-fans-layout');
+    for (const drag of ['w2 200 500', 'w2 1270 500', 'w3 960 500']) {
+        await sleep(700);
+        await command(`drag ${drag}`);
+        await sleep(700);
+        await command('drop');
+    }
+    await expectFrames('columns of fans', {w1: [0, top, 640, h], w3: [768, top, 512, h], w2: [640, top, 512, h]});
+    await command('pull 637 500 509 500');
+    await expectFrames('pulling the edge of a window behind in a fan resizes the column', {
+        w1: [0, top, 512, h], w2: [666, top, 614, h], w3: [512, top, 614, h],
+    });
+    await command('select-fan-layout');
     await command('cycle-layout-backward');   // back to big-tall
     await sleep(500);
     const monitors = Object.values(setting('monitors'));
@@ -142,9 +156,23 @@ try {
 }
 await expectFrames('closing the windows empties the screen', {});
 
+const wide = spawn('gjs', ['-m', 'e2e/windows.js', '3', '400'], {env, stdio: 'inherit'});
+try {
+    for (let i = 0; i < 60 && !state().windows.some(w => w.title === 'dialog'); i++)
+        await sleep(250);
+    const {y: top} = state().windows.find(w => w.title === 'w1');
+    await command('select-column-layout');
+    await expectFrames('windows too wide for their column still go to it', {
+        w1: [0, top, 640, 800 - top], w2: [640, top, 400, 800 - top], w3: [960, top, 400, 800 - top],
+    });
+} finally {
+    wide.kill();
+}
+await expectFrames('and they close', {});
+
 await command('menu');
 await sleep(600);
-assert.deepEqual(state().menu, ['Tiling', '-', 'Tall', 'Wide', 'Fullscreen', 'Column', 'Big Tall', 'Fan Right', 'Nest', '-', 'Re-tile', 'Settings…']);
+assert.deepEqual(state().menu, ['Tiling', '-', 'Tall', 'Wide', 'Fullscreen', 'Column', 'Big Tall', 'Fan', 'Nest', 'Fans', '-', 'Re-tile', 'Settings…']);
 console.log('ok - panel menu lists the layouts');
 
 const errors = readFileSync(`${dir}/shell.log`, 'utf8').split('\n').filter(line => /JS ERROR|probe command/.test(line));

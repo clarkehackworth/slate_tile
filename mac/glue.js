@@ -65,14 +65,15 @@ function layoutPreview(def, n, w, h) {
 // its control needs: kind 'choice' has choices, the first the default; a
 // number kind has lo, hi, step and the value used when the file has none.
 function layoutOptions() {
-    const numbers = {ratio: [0.1, 0.9, 0.05], count: [1, 10, 1], fraction: [0, 1, 0.05], share: [0, 0.5, 0.01]};
+    const numbers = {ratio: [0.1, 0.9, 0.05], size: [0.1, 0.99, 0.01], count: [1, 10, 1], fraction: [0, 1, 0.05], share: [0, 0.5, 0.01]};
     return Object.entries(OPTIONS).map(([type, options]) => ({
         type,
         options: Object.entries(options).map(([key, [label, kind, hint]]) => {
             const choices = typeof kind === 'object' ? Object.entries(kind).map(([value, text]) => ({value, label: text})) : [];
             const k = choices.length ? 'choice' : kind;
             const [lo, hi, step] = numbers[k] ?? [0, 0, 0];
-            const fallback = {ratio: makeLayout({name: 'x', type}).ratio, count: 1, share: 0.05}[k] ?? 0;
+            const {ratio} = makeLayout({name: 'x', type});
+            const fallback = {ratio, size: ratio, count: 1, share: 0.05}[k] ?? 0;
             return {key, label, kind: k, hint: hint ?? '', choices, lo, hi, step, fallback};
         }),
     }));

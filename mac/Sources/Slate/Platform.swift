@@ -128,6 +128,7 @@ final class Platform {
     private var hud: NSPanel?
     private var hudHide: DispatchWorkItem?
     private var highlight: NSPanel?
+    private var pressedAt = CGPoint.zero           // where the mouse button last went down
     private var highlighted = Date.distantPast
 
     // Asking an app about its windows is a round trip, and core asks about each
@@ -177,6 +178,9 @@ final class Platform {
             queueReflow()
             refreshMonitors()
         }
+        NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [unowned self] _ in
+            pressedAt = NSScreen.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
+        }
         // Shows where a window being moved would go if dropped now. Asking apps
         // about their windows is slow, so not for every event.
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [unowned self] _ in
@@ -195,7 +199,7 @@ final class Platform {
             showHighlight(nil)
             for (id, resized) in dragging where windows[id] != nil {
                 if resized, let f = windows[id]?.element.frame {
-                    js("slate.resized(\(id), \(js: f.dict))")
+                    js("slate.resized(\(id), \(js: f.dict), {x: \(pressedAt.x), y: \(pressedAt.y)}, {x: \(pointer.x), y: \(pointer.y)})")
                 } else {
                     js("slate.dragEnded(\(id), {x: \(pointer.x), y: \(pointer.y)})")
                 }

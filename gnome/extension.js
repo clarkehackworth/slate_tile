@@ -161,6 +161,8 @@ export default class SlateExtension extends Extension {
     setFrame(id, {x, y, w, h}) {
         const {win} = this._windows.get(id);
         win.move_resize_frame(true, x, y, w, h);
+        // A window that can't get as small as asked isn't moved by that either.
+        win.move_frame(true, x, y);
     }
 
     // Leaves the stacking alone when it is already right, so that windows
@@ -339,6 +341,8 @@ export default class SlateExtension extends Extension {
     // Polls, as the pointer can move on when the window can't (at the top bar).
     _grabBegan(win, op) {
         this._stopDrag();
+        const [fromX, fromY] = global.get_pointer();
+        this._grabbedAt = {x: fromX, y: fromY};
         const id = win?.get_id();
         if (!this._windows.has(id) || op & RESIZE_DIRECTIONS)
             return;
@@ -380,10 +384,10 @@ export default class SlateExtension extends Extension {
         const id = win?.get_id();
         if (!this._windows.has(id))
             return;
+        const [x, y] = global.get_pointer();
         if (op & RESIZE_DIRECTIONS) {
-            this._slate.resized(id, this.window(id).frame);
+            this._slate.resized(id, this.window(id).frame, this._grabbedAt, {x, y});
         } else if (!drag || this._moved(win, drag.start)) { // not a mere click, or a drag cancelled with Escape
-            const [x, y] = global.get_pointer();
             this._slate.dragEnded(id, {x, y});
         }
         this._queueReflow();

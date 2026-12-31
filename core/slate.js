@@ -18,17 +18,17 @@
 //
 // `monitors` is the state worth saving between sessions:
 //   {[screen key]: {name, layout, spaces: {[space]: {layout, states: {[layout]: {count, ratio}}}}}}
-//   (a nested layout's state also has panes: {[index]: {count, ratio, like}} and
+//   (a nested layout's state also has panes: {[index]: {count, ratio}} and
 //   order, once a pane was added by dragging; see layouts.js)
 //   sameForAll: unless false, every space on the monitor uses the monitor's layout.
 //   shrinkSingle: if true, a lone window gets the main pane of a two-window layout.
 // A space with no layout of its own uses its monitor's, then the first in the cycle.
 
-import {BUILTIN, layoutSvg} from './layouts.js';
+import {BUILTIN, MAX_RATIO, layoutSvg} from './layouts.js';
 
 export const DEFAULTS = {
     available: {},  // layout key -> makeLayout() result
-    layouts: ['tall', 'wide', 'fullscreen', 'column'],  // the ones cycle-layout visits
+    layouts: ['tall', 'wide', 'fullscreen', 'column', 'fan', 'column-fans'],  // the ones cycle-layout visits
     margin: 0,
     resizeStep: 0.05,
     mouseFollowsFocus: false,
@@ -47,6 +47,9 @@ export const COMMANDS = [
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const inset = (r, d) => ({...r, x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d});
 const contains = (r, p) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+// How near a pane's edge, in pixels, the mouse has to take hold to drag it: a
+// window's resize border reaches a little outside the window.
+const GRAB = 16;
 const mod = (i, n) => ((i % n) + n) % n;
 
 export class Slate {
@@ -96,7 +99,7 @@ export class Slate {
         if (drop.swap !== undefined)
             return this._swap(id, drop.swap);
         if (drop.index !== undefined)
-            return void this.paneOf.set(id, drop.group.layout.addPane(drop.group.state, drop.pane, drop.index));
+            return void this.paneOf.set(id, drop.group.layout.addPane(drop.group.state, drop.index, drop.used, this.paneOf.get(id)));
         this.paneOf.set(id, drop.pane);
         this.order = this.order.filter(other => other !== id);
         this.order.splice(this.order.indexOf(drop.before), 0, id);
@@ -116,7 +119,8 @@ export class Slate {
     //   {swap}           trade places with that window, the tile under it
     //   {pane, before}   in a nested layout, join the pane under it, ahead of that window
     //   {pane, index}    or, near an edge of the pane where the outer layout can
-    //                    fit another, get a new pane there, a copy of that one
+    //                    fit another, get a pane of its own there, `used` being
+    //                    the panes the other windows are in
     // and `rect`, the area concerned.
     _drop(id, point) {
         const group = this._groupOf(id);
@@ -137,7 +141,7 @@ export class Slate {
             const now = Object.fromEntries(all.map(a => [paneOf(a), a.rect.outer]));
             const place = group.layout.newPane(group.state, group.area, now, used, pane, point);
             if (place)
-                return {group, pane, index: place.index, rect: place.region};
+                return {group, pane, index: place.index, used, rect: place.region};
         }
         if (pane !== from)
             return {pane, before: at.id, rect: at.rect.outer};
@@ -147,10 +151,11 @@ export class Slate {
     // The user resized a tiled window to `frame`: move the pane boundary by as much
     // as the window grew or shrank. Using the change, not the new size, keeps a
     // window that shares its pane from dragging all its siblings along with it.
-    resized(id, frame) {
+    // `from` and `to` are where the mouse button went down and came up, if known.
+    resized(id, frame, from, to) {
         const group = this._groupOf(id);
         const a = group?.assignments?.find(other => other.id === id);
-        if (a && this._resizedOuter(group, a, frame))
+        if (a && this._resizedOuter(group, a, frame, from, to))
             return;
         if (!a?.rect.axis)
             return;
@@ -159,12 +164,14 @@ export class Slate {
         const nested = a.rect.pane !== undefined;
         const state = nested ? group.layout.paneState(group.state, a.rect.pane) : group.state;
         const delta = (frame[dim] - a.frame[dim]) * (a.rect.span ?? 1) / (nested ? a.rect.area : group.area)[dim];
-        state.ratio = clamp(state.ratio + (a.rect.main ? delta : -delta), 0.1, 0.9);
+        state.ratio = clamp(state.ratio + (a.rect.main ? delta : -delta), 0.1, a.rect.max ?? MAX_RATIO);
     }
 
     // In a nested layout, a window edge dragged on the boundary between the
     // outer layout's panes moves that boundary. True if it did.
-    _resizedOuter(group, a, frame) {
+    // Goes by the mouse when it can: taking hold of a window behind in a fan
+    // brings it to the front, so its edge may be on the boundary no longer.
+    _resizedOuter(group, a, frame, from, to) {
         const o = a.rect.outer;
         if (!o?.axis)
             return false;
@@ -174,10 +181,14 @@ export class Slate {
         // isn't the screen edge, and that edge of the window moved.
         const lo = a.rect[pos] === o[pos] && o[pos] > group.area[pos] && frame[pos] !== a.frame[pos];
         const hi = end(a.rect) === end(o) && end(o) < end(group.area) && end(frame) !== end(a.frame);
-        if (!lo && !hi)
+        const near = at => !!from && !!to && frame[dim] !== a.frame[dim] &&
+            at > group.area[pos] && at < end(group.area) && Math.abs(from[pos] - at) <= GRAB;
+        const [nearLo, nearHi] = [near(o[pos]), near(end(o))];
+        if (!lo && !hi && !nearLo && !nearHi)
             return false;
-        const delta = (frame[dim] - a.frame[dim]) * (o.span ?? 1) / group.area[dim];
-        group.state.ratio = clamp(group.state.ratio + (o.main ? delta : -delta), 0.1, 0.9);
+        const grown = nearLo ? from[pos] - to[pos] : nearHi ? to[pos] - from[pos] : frame[dim] - a.frame[dim];
+        const delta = grown * (o.span ?? 1) / group.area[dim];
+        group.state.ratio = clamp(group.state.ratio + (o.main ? delta : -delta), 0.1, group.layout.maxRatio);
         return true;
     }
 
@@ -239,7 +250,7 @@ export class Slate {
             this._showLayout(at.screen, group.layoutKey);
         } else if (name === 'shrink-main' || name === 'expand-main') {
             const step = name === 'expand-main' ? this.config.resizeStep : -this.config.resizeStep;
-            state.ratio = clamp(state.ratio + step, 0.1, 0.9);
+            state.ratio = clamp(state.ratio + step, 0.1, group.layout.maxRatio);
         } else if (name === 'increase-main' || name === 'decrease-main') {
             state.count = Math.max(1, state.count + (name === 'increase-main' ? 1 : -1));
         } else if (name === 'focus-cw' || name === 'focus-ccw') {

@@ -9,7 +9,7 @@ import SlateUpdate
 import SwiftUI
 
 struct Config: Codable, Equatable {
-    var layouts = ["tall", "wide", "fullscreen", "column"] // the ones cycle-layout visits, in order
+    var layouts = ["tall", "wide", "fullscreen", "column", "fan", "column-fans"] // the ones cycle-layout visits, in order
     var margin = 0                // gap between windows, px
     var resizeStep = 5            // percent shrink-main/expand-main move the split
     var mouseFollowsFocus = false

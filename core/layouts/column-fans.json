@@ -1,0 +1,6 @@
+{"name": "Column Fans", "type": "paned", "axis": "x", "main": "x", "sec": "x", "panes": [
+    {"type": "fan", "mainLast": true, "taper": "top", "taperStep": 0.02, "ratio": 0.95},
+    {"type": "fan", "mainLast": true, "taper": "top", "taperStep": 0.02, "ratio": 0.95},
+    {"type": "fan", "mainLast": true, "taper": "top", "taperStep": 0.02, "ratio": 0.95},
+    {"type": "fan", "mainLast": true, "taper": "top", "taperStep": 0.02, "ratio": 0.95}
+]}

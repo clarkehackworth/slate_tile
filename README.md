@@ -90,16 +90,16 @@ a built-in's name replaces it.
 | `fullscreen`, `floating` | |
 
 `fan` overlaps the windows like sheets of paper fanned out: each is full height
-and as wide as the main one (`ratio` of the screen, 0.1 to 0.9), with the main window on top at
+and as wide as the main one (`ratio` of the screen, 0.1 to 0.99), with the main window on top at
 the left (the right with `mainLast`) and an edge of every other window showing
 beside it, sharing the width that is left. Clicking or otherwise focusing a
 window behind pulls it out and puts it on top as the main window; the others
 keep their order. Focus next / previous page through the stack, and shrink /
 expand main change how much of the windows behind shows. With `"axis": "y"` the
 fan runs down the screen instead: full width, main window at the top (the bottom
-with `mainLast`). Built in as `fan`, `fan-right`, `fan-top` and `fan-bottom`:
+with `mainLast`). Built in as `fan`, `fan-left`, `fan-top` and `fan-bottom`:
 
-    {"name": "Fan Right", "type": "fan", "mainLast": true, "taper": "both", "taperStep": 0.02, "ratio": 0.8}
+    {"name": "Fan", "type": "fan", "mainLast": true, "taper": "top", "taperStep": 0.02, "ratio": 0.95}
     {"name": "Fan Bottom", "type": "fan", "axis": "y", "mainLast": true, "taper": "both", "taperStep": 0.02, "ratio": 0.8}
 
 With `peek`, each window behind shows that fraction of its own width however
@@ -117,7 +117,8 @@ fan down the screen it is the left and right edges that move in:
 
 `panes` puts a layout inside each tile of another. The outer layout is worked
 out for one window per pane, and each pane's layout fills the tile it gets.
-Windows are dealt to the panes in turn, so two fans side by side start balanced:
+Windows are dealt to the panes in turn, so two fans side by side start balanced
+(`column-fans`, four fans in columns, is built in):
 
     {"name": "Double Fan", "type": "paned", "ratio": 0.5,
      "panes": [{"type": "fan", "peek": 0.15},
@@ -132,7 +133,8 @@ pane's main window and, from there, on to the next pane's. A window stays in
 its pane: drop it in the middle of another pane to move it there (dropped on a
 window in its own pane it trades places, as in any layout), and a new window
 joins the emptiest pane. Drop a window near the edge of a pane (the outer 12%)
-to give it a new pane of its own on that side, a copy of that pane's layout. An
+to give it a pane of its own on that side: one of those in the file that is
+empty, or else a plain one of the outer layout (a column, among columns). An
 edge where the outer layout can't fit another pane counts as the middle. A pane
 made this way goes away with its last window. While you drag, the place the
 window would go is highlighted. Swap next / previous trade places, and panes, with the neighbour.

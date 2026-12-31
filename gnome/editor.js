@@ -138,6 +138,7 @@ function editorPage(window, ed, def, title, path) {
                 row.connect('notify::selected', () => set(values[row.selected]));
             } else {
                 const [lo, hi, step, fallback] = {ratio: [0.1, 0.9, 0.05, makeLayout({name: 'x', type: def.type}).ratio],
+                    size: [0.1, 0.99, 0.01, makeLayout({name: 'x', type: def.type}).ratio],
                     count: [1, 10, 1, 1], fraction: [0, 1, 0.05, 0], share: [0, 0.5, 0.01, 0.05]}[kind];
                 row = Adw.SpinRow.new_with_range(lo, hi, step);
                 row.digits = step < 1 ? 2 : 0;

@@ -2,7 +2,7 @@
 <schemalist>
   <schema id="org.gnome.shell.extensions.slate" path="/org/gnome/shell/extensions/slate/">
     <key name="layouts" type="as">
-      <default>['tall', 'wide', 'fullscreen', 'column']</default>
+      <default>['tall', 'wide', 'fullscreen', 'column', 'fan', 'column-fans']</default>
       <summary>Layouts to cycle through, in order</summary>
     </key>
     <key name="window-margin" type="i">
@@ -183,9 +183,9 @@
       <default>[]</default>
       <summary>select fan layout</summary>
     </key>
-    <key name="select-fan-right-layout" type="as">
+    <key name="select-fan-left-layout" type="as">
       <default>[]</default>
-      <summary>select fan right layout</summary>
+      <summary>select fan left layout</summary>
     </key>
     <key name="select-fan-top-layout" type="as">
       <default>[]</default>
@@ -194,6 +194,10 @@
     <key name="select-fan-bottom-layout" type="as">
       <default>[]</default>
       <summary>select fan bottom layout</summary>
+    </key>
+    <key name="select-column-fans-layout" type="as">
+      <default>[]</default>
+      <summary>select column fans layout</summary>
     </key>
     <key name="select-fullscreen-layout" type="as">
       <default>['&lt;Shift&gt;&lt;Alt&gt;d']</default>
