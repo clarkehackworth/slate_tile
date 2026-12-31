@@ -129,11 +129,17 @@ Shrink / expand main move the outer split. A pane starts with the `count` and
 own ratio: a fan's window size, say. Each fan is paged
 through on its own by focus next / previous. Focus main goes to the first
 pane's main window and, from there, on to the next pane's. A window stays in
-its pane: drag it onto another pane to move it there (dropped within its own
-pane it trades places, as in any layout), and a new window joins the emptiest
-pane. Drop a window on the outer edge of a pane (the outer 12% on the side the
-outer layout splits along) to give it a new pane of its own there, a copy of
-that pane's layout. Swap next / previous trade places, and panes, with the neighbour.
+its pane: drop it in the middle of another pane to move it there (dropped on a
+window in its own pane it trades places, as in any layout), and a new window
+joins the emptiest pane. Drop a window near the edge of a pane (the outer 12%)
+to give it a new pane of its own on that side, a copy of that pane's layout. An
+edge where the outer layout can't fit another pane counts as the middle. A pane
+made this way goes away with its last window. While you drag, the place the
+window would go is highlighted. Swap next / previous trade places, and panes, with the neighbour.
+
+On GNOME, the shell's own edge tiling takes over a window dropped right at the
+edge of the screen, so it won't fit the pane Slate made for it. Turn it off with
+`gsettings set org.gnome.mutter edge-tiling false`.
 
 `count` and `ratio` set the starting number of main windows and main pane size. Left out,
 they are 1 and 0.5 (0.8 for a `fan`).

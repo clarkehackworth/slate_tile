@@ -14,10 +14,12 @@
 //
 // The platform reports changes with add/remove/focused/dragEnded/resized and
 // then calls reflow() (debounced as it sees fit). command() reflows itself.
+// During a drag it can ask dropRect() what to highlight.
 //
 // `monitors` is the state worth saving between sessions:
 //   {[screen key]: {name, layout, spaces: {[space]: {layout, states: {[layout]: {count, ratio}}}}}}
-//   (a nested layout's state also has panes: {[index]: {count, ratio}}, see layouts.js)
+//   (a nested layout's state also has panes: {[index]: {count, ratio, like}} and
+//   order, once a pane was added by dragging; see layouts.js)
 //   sameForAll: unless false, every space on the monitor uses the monitor's layout.
 //   shrinkSingle: if true, a lone window gets the main pane of a two-window layout.
 // A space with no layout of its own uses its monitor's, then the first in the cycle.
@@ -45,8 +47,6 @@ export const COMMANDS = [
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const inset = (r, d) => ({...r, x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d});
 const contains = (r, p) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
-// How much of a pane's width (or height) at each end counts as its edge.
-const EDGE = 0.12;
 const mod = (i, n) => ((i % n) + n) % n;
 
 export class Slate {
@@ -88,46 +88,60 @@ export class Slate {
             this._arrange(stack, [id, ...stack.filter(other => other !== id)]);
     }
 
-    // A window was dropped at `point`: trade places with the tile under it.
-    // In a nested layout, dropped on another pane it joins that pane instead,
-    // where the window it was dropped on is.
+    // A window was dropped at `point`.
     dragEnded(id, point) {
-        const group = this._groupOf(id);
-        if (this._dropOnEdge(group, id, point))
+        const drop = this._drop(id, point);
+        if (!drop)
             return;
-        const target = group?.assignments?.find(a => a.id !== id && contains(a.rect, point));
-        if (!target)
-            return;
-        const to = this.paneOf.get(target.id);
-        if (target.rect.pane === undefined || to === this.paneOf.get(id))
-            return this._swap(id, target.id);
-        this.paneOf.set(id, to);
+        if (drop.swap !== undefined)
+            return this._swap(id, drop.swap);
+        if (drop.index !== undefined)
+            return void this.paneOf.set(id, drop.group.layout.addPane(drop.group.state, drop.pane, drop.index));
+        this.paneOf.set(id, drop.pane);
         this.order = this.order.filter(other => other !== id);
-        this.order.splice(this.order.indexOf(target.id), 0, id);
+        this.order.splice(this.order.indexOf(drop.before), 0, id);
     }
 
-    // In a nested layout, a window dropped on the edge strip of a pane (the
-    // side the outer layout splits along) gets a new pane of its own there.
-    // True if it did.
-    // ponytail: the new pane copies the one it was dropped beside; empty panes
-    // stay (and are filled first by new windows), they are not removed.
-    _dropOnEdge(group, id, point) {
-        if (!group?.layout?.addPane)
-            return false;
-        const a = group.assignments?.find(other => other.rect.outer && contains(other.rect.outer, point));
-        if (!a)
-            return false;
-        const o = a.rect.outer;
-        const [pos, dim] = (o.axis ?? (group.area.w >= group.area.h ? 'x' : 'y')) === 'x' ? ['x', 'w'] : ['y', 'h'];
-        const at = (point[pos] - o[pos]) / o[dim];
-        if (at >= EDGE && at <= 1 - EDGE)
-            return false;
-        const ref = +`${a.rect.pane}`.split('.')[0];
-        const mine = group.assignments.filter(other => `${other.rect.pane}`.split('.')[0] == this.paneOf.get(id));
-        if (ref === this.paneOf.get(id) && mine.length === 1)
-            return false;   // alone in its pane already
-        this.paneOf.set(id, group.layout.addPane(group.state, ref, at > 0.5));
-        return true;
+    // The part of the screen to highlight while a window is dragged over
+    // `point`: what dropping it there would give it, or null for nothing.
+    dropRect(id, point) {
+        const drop = this.enabled ? this._drop(id, point) : null;
+        if (!drop)
+            return null;
+        const {x, y, w, h} = inset(drop.rect, Math.floor(this.config.margin / 2));
+        return {x, y, w, h};
+    }
+
+    // What dropping a window at `point` does, or null for nothing:
+    //   {swap}           trade places with that window, the tile under it
+    //   {pane, before}   in a nested layout, join the pane under it, ahead of that window
+    //   {pane, index}    or, near an edge of the pane where the outer layout can
+    //                    fit another, get a new pane there, a copy of that one
+    // and `rect`, the area concerned.
+    _drop(id, point) {
+        const group = this._groupOf(id);
+        const own = group?.assignments?.find(a => a.id === id);
+        if (!own)   // floating, or not tiled for now
+            return null;
+        const all = group.assignments;
+        const hit = all.find(a => a !== own && contains(a.rect, point));
+        const at = hit ?? all.find(a => a.rect.outer && contains(a.rect.outer, point));
+        if (!at)
+            return null;
+        if (at.rect.pane === undefined)
+            return {swap: at.id, rect: at.rect};
+        const paneOf = a => this.paneOf.get(a.id);
+        const [pane, from] = [paneOf(at), paneOf(own)];
+        const used = all.filter(a => a !== own).map(paneOf);
+        if (used.includes(pane)) {      // else it is alone in its pane already
+            const now = Object.fromEntries(all.map(a => [paneOf(a), a.rect.outer]));
+            const place = group.layout.newPane(group.state, group.area, now, used, pane, point);
+            if (place)
+                return {group, pane, index: place.index, rect: place.region};
+        }
+        if (pane !== from)
+            return {pane, before: at.id, rect: at.rect.outer};
+        return hit ? {swap: hit.id, rect: hit.rect} : null;
     }
 
     // The user resized a tiled window to `frame`: move the pane boundary by as much
@@ -182,6 +196,12 @@ export class Slate {
         }
         for (const {screen, space} of groups.values()) {
             const group = this._group(screen, space);
+            // Panes made by dragging go once their last window does. One that is
+            // only minimized, say, still holds its pane.
+            group.layout?.forgetPanes?.(group.state, new Set(this.order.filter(id => {
+                const w = this.platform.window(id);
+                return w && w.screen === screen && w.space === space && !this.floating.has(id);
+            }).map(id => this.paneOf.get(id))));
             for (const {id, frame} of group.assignments ?? [])
                 this.platform.setFrame(id, frame);
             if (group.stacked && group.ids.length > 1)

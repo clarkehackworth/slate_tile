@@ -107,6 +107,28 @@ try {
     await command('focus-cw');
     await expectFrames('focus-cw sends the top window to the bottom', {w1: fanAt(256, 0), w2: fanAt(128, 1), w3: fanAt(0, 2)});
     await expectStacking('and restacks', ['w1', 'w2', 'w3']);
+    // Nested columns: w1 over w3, and w2. Dragging shows where the window would go.
+    await command('select-nest-layout');
+    const nest = {w1: [0, top, 640, half], w2: [640, top, 640, h], w3: [0, top + half, 640, h - half]};
+    await expectFrames('nested columns', nest);
+    const highlight = async (what, expected) => {
+        for (let i = 0; i < 20 && JSON.stringify(state().highlight) !== JSON.stringify(expected); i++)
+            await sleep(250);
+        assert.deepEqual(state().highlight, expected, what);
+        console.log(`ok - ${what}`);
+    };
+    await command('drag w3 1270 400');
+    await highlight('dragging to a pane edge highlights the new pane', [[960, top, 320, h]]);
+    await command('drop');
+    await expectFrames('dropping there makes it', {w1: [0, top, 640, h], w2: [640, top, 320, h], w3: [960, top, 320, h]});
+    await highlight('and the highlight is gone', []);
+    await command('drag w3 320 400');
+    await highlight('dragging to the middle of a pane highlights the pane', [[0, top, 640, h]]);
+    await command('drop');
+    await expectFrames('dropping there joins it, and the emptied pane goes', {
+        w3: [0, top, 640, half], w1: [0, top + half, 640, h - half], w2: nest.w2,
+    });
+    await command('select-fan-right-layout');
     await command('cycle-layout-backward');   // back to big-tall
     await sleep(500);
     const monitors = Object.values(setting('monitors'));
@@ -122,7 +144,7 @@ await expectFrames('closing the windows empties the screen', {});
 
 await command('menu');
 await sleep(600);
-assert.deepEqual(state().menu, ['Tiling', '-', 'Tall', 'Wide', 'Fullscreen', 'Column', 'Big Tall', 'Fan Right', '-', 'Re-tile', 'Settings…']);
+assert.deepEqual(state().menu, ['Tiling', '-', 'Tall', 'Wide', 'Fullscreen', 'Column', 'Big Tall', 'Fan Right', 'Nest', '-', 'Re-tile', 'Settings…']);
 console.log('ok - panel menu lists the layouts');
 
 const errors = readFileSync(`${dir}/shell.log`, 'utf8').split('\n').filter(line => /JS ERROR|probe command/.test(line));

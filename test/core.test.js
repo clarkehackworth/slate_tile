@@ -591,3 +591,98 @@ test('panes: dropping on a pane edge makes a new pane of the outer layout there'
     assert.deepEqual([1, 2, 3, 4].map(id => frame(id).x), [750, 500, 0, 500]);
     assert.equal(frame(1).w, 250);
 });
+
+// A nested layout of `n` fans in `outer`, holding `count` windows dealt out in turn.
+function fans(outer, n, count) {
+    const f = fake(count);
+    f.slate.config.available = {nest: makeLayout({name: 'Nest', ...outer, panes: Array(n).fill({type: 'fan', taper: 'top', taperStep: 0.3})})};
+    f.slate.config.layouts = ['nest'];
+    f.slate.reflow();
+    const outerOf = id => f.slate._group(0, 0).assignments.find(a => a.id === id).rect.outer;
+    // Drops the window and returns the region of the pane it ends up in, having
+    // checked that a new pane is where the highlight said.
+    const drop = (id, x, y) => {
+        const rect = f.slate.dropRect(id, {x, y});
+        const before = f.slate._group(0, 0).state.order?.length ?? n;
+        f.slate.dragEnded(id, {x, y});
+        const made = (f.slate._group(0, 0).state.order?.length ?? n) > before;
+        f.slate.reflow();
+        const o = outerOf(id);
+        if (made)
+            assert.deepEqual(rect, {x: o.x, y: o.y, w: o.w, h: o.h});
+        return {made, x: o.x, y: o.y, w: o.w, h: o.h};
+    };
+    return {...f, drop};
+}
+
+test('panes: a new pane lands on the side of the pane it was dropped on', () => {
+    // Main pane on the right (500-1000): its right edge has no room beyond the main pane but the main place itself.
+    let f = fans({type: 'paned', mainLast: true, main: 'x', sec: 'x'}, 2, 4);
+    assert.deepEqual(f.drop(3, 995, 400), {made: true, x: 500, y: 0, w: 500, h: 800});
+    f = fans({type: 'paned', mainLast: true, main: 'x', sec: 'x'}, 2, 4);
+    assert.equal(f.drop(3, 5, 400).x, 0);
+    // Tall: the side panes are one above the other, so their top and bottom are edges...
+    f = fans({type: 'paned'}, 3, 6);                                // 1 4 | 2 5 over 3 6
+    assert.deepEqual(f.drop(4, 750, 395), {made: true, x: 500, y: 267, w: 500, h: 266});
+    f = fans({type: 'paned'}, 3, 6);
+    assert.deepEqual(f.drop(4, 750, 795), {made: true, x: 500, y: 533, w: 500, h: 267});
+    // ...and their left isn't: the window joins the pane.
+    f = fans({type: 'paned'}, 3, 6);
+    assert.deepEqual(f.drop(4, 505, 200), {made: false, x: 500, y: 0, w: 500, h: 400});
+    // Three columns, main in the middle: the left edge of it is the left column.
+    f = fans({type: 'three-column'}, 3, 6);
+    assert.equal(f.drop(5, 255, 400).x, 0);
+    // One pane in use, on a tall screen: columns still split sideways.
+    f = fans({type: 'paned', main: 'x', sec: 'x'}, 2, 2);
+    f.p.screens = () => [{id: 0, key: 'mon0', name: 'm', frame: {x: 0, y: 0, w: 600, h: 1000}}];
+    f.slate.paneOf.set(2, 0);
+    f.slate.reflow();
+    assert.deepEqual(f.drop(2, 595, 500), {made: true, x: 300, y: 0, w: 300, h: 1000});
+    // Panes that overlap leave no room for another.
+    f = fans({type: 'fan'}, 2, 4);
+    assert.equal(f.drop(3, 995, 400).made, false);
+});
+
+test('panes: anywhere in the middle of a pane joins it, window there or not', () => {
+    const f = fans({type: 'paned', main: 'x', sec: 'x'}, 2, 4);     // 1 3 | 2 4, each fan 0.8 wide, 4 cut at the top
+    const gap = {x: 930, y: 100};                                   // right of 2 and above 4
+    assert.ok(!f.slate._group(0, 0).assignments.some(a => a.rect.x <= gap.x && gap.x < a.rect.x + a.rect.w && a.rect.y <= gap.y));
+    assert.deepEqual(f.slate.dropRect(1, gap), {x: 500, y: 0, w: 500, h: 800});
+    assert.equal(f.drop(1, gap.x, gap.y).made, false);
+    assert.deepEqual([1, 2, 3, 4].map(id => f.slate.paneOf.get(id)), [1, 1, 0, 1]);
+    // In its own pane there is nothing to join, and a floating window is left out of it.
+    assert.equal(f.slate.dropRect(1, gap), null);
+    f.slate.floating.add(1);
+    assert.equal(f.slate.dropRect(1, {x: 5, y: 400}), null);
+    f.slate.dragEnded(1, {x: 5, y: 400});
+    assert.equal(f.slate._group(0, 0).state.order, undefined);
+});
+
+test('panes: a pane made by dragging goes with its last window, not a minimized one', () => {
+    const f = fans({type: 'paned', main: 'x', sec: 'x'}, 2, 4);
+    const state = () => f.slate._group(0, 0).state;
+    f.drop(3, 995, 400);
+    assert.deepEqual(state().order, [0, 1, 2]);
+    f.p.windows.get(3).tileable = false;
+    f.slate.reflow();
+    assert.deepEqual(state().order, [0, 1, 2]);
+    f.p.windows.get(3).tileable = true;
+    f.slate.reflow();
+    assert.equal(f.slate.paneOf.get(3), 2);
+    f.drop(3, 250, 400);                                            // back into the first
+    assert.deepEqual([state().order, state().panes], [[0, 1], {}]);
+    // The file's own panes stay when empty, for the next window.
+    f.drop(1, 750, 400);
+    f.drop(3, 750, 400);
+    assert.deepEqual(state().order, [0, 1]);
+});
+
+test('dropRect shows the tile to trade places with, inside the margin', () => {
+    const {slate} = fake(2);
+    slate.config.margin = 10;
+    slate.reflow();
+    assert.deepEqual(slate.dropRect(1, {x: 700, y: 300}), {x: 505, y: 10, w: 485, h: 780});
+    assert.equal(slate.dropRect(1, {x: 100, y: 300}), null);
+    slate.enabled = false;
+    assert.equal(slate.dropRect(1, {x: 700, y: 300}), null);
+});

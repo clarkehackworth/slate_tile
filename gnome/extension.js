@@ -66,6 +66,7 @@ export default class SlateExtension extends Extension {
                 this._slate.focused(id);
             this._queueReflow(); // a stacked layout brings the focused window forward
         });
+        this._connect(global.display, 'grab-op-begin', (_display, win, op) => this._grabBegan(win, op));
         this._connect(global.display, 'grab-op-end', (_display, win, op) => this._grabEnded(win, op));
         for (const signal of ['window-entered-monitor', 'window-left-monitor', 'workareas-changed'])
             this._connect(global.display, signal, () => this._queueReflow());
@@ -95,6 +96,7 @@ export default class SlateExtension extends Extension {
         for (const name of COMMANDS)
             Main.wm.removeKeybinding(name);
         this._indicator.destroy();
+        this._stopDrag();
         if (this._reflowId)
             GLib.source_remove(this._reflowId);
         this._layoutDir.cancel();
@@ -333,13 +335,54 @@ export default class SlateExtension extends Extension {
         this._queueReflow();
     }
 
+    // While a window is moved, highlights where it would go if dropped now.
+    // Polls, as the pointer can move on when the window can't (at the top bar).
+    _grabBegan(win, op) {
+        this._stopDrag();
+        const id = win?.get_id();
+        if (!this._windows.has(id) || op & RESIZE_DIRECTIONS)
+            return;
+        const start = win.get_frame_rect();
+        const highlight = new St.Widget({style_class: 'tile-preview', visible: false}); // the shell's own look for it
+        global.window_group.add_child(highlight);
+        const timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+            const [x, y] = global.get_pointer();
+            const rect = this._moved(win, start) ? this._slate.dropRect(id, {x, y}) : null;
+            const actor = win.get_compositor_private();
+            highlight.visible = !!rect && !!actor;
+            if (highlight.visible) {
+                highlight.set_position(rect.x, rect.y);
+                highlight.set_size(rect.w, rect.h);
+                global.window_group.set_child_below_sibling(highlight, actor);
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+        this._drag = {start, highlight, timer};
+    }
+
+    _moved(win, start) {
+        const now = win.get_frame_rect();
+        return now.x !== start.x || now.y !== start.y;
+    }
+
+    _stopDrag() {
+        const drag = this._drag;
+        this._drag = null;
+        if (drag) {
+            GLib.source_remove(drag.timer);
+            drag.highlight.destroy();
+        }
+        return drag;
+    }
+
     _grabEnded(win, op) {
+        const drag = this._stopDrag();
         const id = win?.get_id();
         if (!this._windows.has(id))
             return;
         if (op & RESIZE_DIRECTIONS) {
             this._slate.resized(id, this.window(id).frame);
-        } else {
+        } else if (!drag || this._moved(win, drag.start)) { // not a mere click, or a drag cancelled with Escape
             const [x, y] = global.get_pointer();
             this._slate.dragEnded(id, {x, y});
         }

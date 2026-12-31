@@ -3,7 +3,10 @@
 //   $SLATE_PROBE/state.json  window frames from the bottom of the stack up, rewritten twice a second
 //   $SLATE_PROBE/command     a Slate command name to run, "activate <window title>",
 //                            or "menu" to open the panel menu and report its labels;
+//                            or "drag <window title> <x> <y>" to hold it there with
+//                            Super and the mouse, and "drop" to let go;
 //                            consumed when read
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -21,6 +24,8 @@ export default class Probe extends Extension {
                 const name = new TextDecoder().decode(bytes).trim();
                 if (name.startsWith('activate '))
                     Main.activateWindow(global.get_window_actors().map(a => a.meta_window).find(w => w.title === name.slice(9)));
+                else if (name.startsWith('drag ') || name === 'drop')
+                    this._mouse(...name.split(' '));
                 else if (name === 'menu') {
                     slate._indicator.menu.open();
                     this._menu = slate._indicator.menu._getMenuItems().map(item => item.label?.text || '-');
@@ -35,10 +40,38 @@ export default class Probe extends Extension {
                 const r = w.get_frame_rect();
                 return {title: w.title, x: r.x, y: r.y, w: r.width, h: r.height, focused: w.has_focus()};
             });
-            const state = {enabled: !!slate?._slate, windows, order: slate?._slate?.order.length, menu: this._menu};
+            const state = {enabled: !!slate?._slate, windows, order: slate?._slate?.order.length, menu: this._menu,
+                highlight: global.window_group.get_children().filter(a => a.style_class === 'tile-preview' && a.visible)
+                    .map(a => [a.x, a.y, a.width, a.height])};
             GLib.file_set_contents(`${dir}/state.json.tmp`, JSON.stringify(state));
             GLib.rename(`${dir}/state.json.tmp`, `${dir}/state.json`);
             return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _mouse(action, title, x, y) {
+        const seat = global.stage.context.get_backend().get_default_seat();
+        this._pointer ??= seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        this._keyboard ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        const steps = [];
+        const move = (px, py) => steps.push(() => this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), px, py));
+        const button = state => steps.push(() => this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, state));
+        const key = state => steps.push(() => this._keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Super_L, state));
+        if (action === 'drag') {
+            const r = global.get_window_actors().map(a => a.meta_window).find(w => w.title === title).get_frame_rect();
+            const [cx, cy] = [r.x + r.width / 2, r.y + r.height / 2];
+            move(cx, cy);
+            key(Clutter.KeyState.PRESSED);
+            button(Clutter.ButtonState.PRESSED);
+            move(cx + 20, cy + 20);
+            move(+x, +y);
+        } else {
+            button(Clutter.ButtonState.RELEASED);
+            key(Clutter.KeyState.RELEASED);
+        }
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
+            steps.shift()();
+            return steps.length > 0;
         });
     }
 

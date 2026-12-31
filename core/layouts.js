@@ -7,6 +7,9 @@
 //   span: pane size change per pixel of window size change (default 1)
 // which is what Slate.resized() needs to turn a mouse resize into a new ratio.
 
+// How much of a pane's width (or height) at each end counts as its edge.
+const EDGE = 0.12;
+
 const cut = (r, axis, at) => axis === 'x'
     ? [{...r, w: at}, {...r, x: r.x + at, w: r.w - at}]
     : [{...r, h: at}, {...r, y: r.y + at, h: r.h - at}];
@@ -250,15 +253,63 @@ function nested(outer, def) {
             const own = (state.panes ??= {})[p] ??= {count: def.count, ratio: def.ratio};
             return rest.length ? def.paneState(own, rest.join('.')) : own;
         },
-        // A new pane, a copy of pane `ref`, next to it in the outer layout.
-        // Returns its number, for Slate to put a window in.
-        addPane(state, ref, after) {
+        // Where a new pane would go for a window dropped at `point`, near an
+        // edge of pane `ref`: {index in state.order, region}, or null if no
+        // new pane would come out on that side. `now` has the region of each
+        // pane on screen, `used` those that still hold a window after the
+        // drop. Every place in the order is tried, since which one is to the
+        // left of `ref`, say, is up to the outer layout.
+        newPane(state, frame, now, used, ref, point) {
+            const order = state.order ?? panes.map((_, i) => i);
+            const kept = order.filter(p => used.includes(p));
+            const before = (a, b, [pos, dim]) => a[pos] + a[dim] <= b[pos];
+            const r = now[ref];
+            const sides = [['x', 'w'], ['y', 'h']].flatMap(axis => {
+                const at = (point[axis[0]] - r[axis[0]]) / r[axis[1]];
+                return [{axis, far: false, at}, {axis, far: true, at: 1 - at}];
+            }).filter(side => side.at < EDGE).sort((a, b) => a.at - b.at);
+            for (const {axis, far} of sides) {
+                // Is a beyond b, on the side dropped on?
+                const beyond = (a, b) => far ? before(b, a, axis) : before(a, b, axis);
+                let best = null;
+                for (let i = 0; i <= kept.length; i++) {
+                    const list = [...kept.slice(0, i), null, ...kept.slice(i)];
+                    const regions = outer.frames(list.length, frame, state);
+                    const region = regions[i];
+                    // Beyond `ref`, on top of nothing, and not past a pane
+                    // that was already beyond `ref`.
+                    const fits = list.every((p, j) => p === null ||
+                        (['x', 'y'].some((pos, k) => {
+                            const a = [pos, 'wh'[k]];
+                            return before(region, regions[j], a) || before(regions[j], region, a);
+                        }) &&
+                        (p === ref ? beyond(region, regions[j]) : !(beyond(now[p], r) && beyond(region, regions[j])))));
+                    const distance = Math.hypot(region.x + region.w / 2 - point.x, region.y + region.h / 2 - point.y);
+                    if (fits && !(best?.distance <= distance))
+                        best = {index: i ? order.indexOf(kept[i - 1]) + 1 : order.indexOf(kept[0]), region, distance};
+                }
+                if (best)
+                    return best;
+            }
+            return null;
+        },
+        // Adds a pane at `index` in the order, a copy of pane `ref`. Returns
+        // its number, for Slate to put a window in.
+        addPane(state, ref, index) {
             const order = state.order ??= panes.map((_, i) => i);
             const id = Math.max(...order) + 1;
             const like = state.panes?.[ref]?.like ?? ref;
             (state.panes ??= {})[id] = {count: panes[like].count, ratio: panes[like].ratio, like};
-            order.splice(order.indexOf(ref) + (after ? 1 : 0), 0, id);
+            order.splice(index, 0, id);
             return id;
+        },
+        // Drops the added panes that aren't in `held`; the file's own stay.
+        forgetPanes(state, held) {
+            const gone = state.order?.filter(p => state.panes?.[p]?.like !== undefined && !held.has(p)) ?? [];
+            for (const p of gone) {
+                state.order.splice(state.order.indexOf(p), 1);
+                delete state.panes[p];
+            }
         },
     };
 }

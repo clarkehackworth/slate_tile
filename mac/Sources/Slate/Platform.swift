@@ -127,6 +127,8 @@ final class Platform {
     private var layoutWatch: DispatchSourceFileSystemObject?
     private var hud: NSPanel?
     private var hudHide: DispatchWorkItem?
+    private var highlight: NSPanel?
+    private var highlighted = Date.distantPast
 
     // Asking an app about its windows is a round trip, and core asks about each
     // window many times per reflow, so answers are kept until Slate returns to the
@@ -175,11 +177,22 @@ final class Platform {
             queueReflow()
             refreshMonitors()
         }
+        // Shows where a window being moved would go if dropped now. Asking apps
+        // about their windows is slow, so not for every event.
+        NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [unowned self] _ in
+            guard Date().timeIntervalSince(highlighted) > 0.05,
+                  let id = dragging.first(where: { !$0.value && windows[$0.key] != nil })?.key else { return }
+            highlighted = Date()
+            let pointer = NSScreen.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
+            let rect = js("slate.dropRect(\(id), {x: \(pointer.x), y: \(pointer.y)})")
+            showHighlight(rect.isObject ? CGRect(rect) : nil)
+        }
         // There is no "drag finished" notification: note windows that move while the
         // button is down, and act when it comes up.
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [unowned self] _ in
             let pointer = NSScreen.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
             let hadDrag = !dragging.isEmpty
+            showHighlight(nil)
             for (id, resized) in dragging where windows[id] != nil {
                 if resized, let f = windows[id]?.element.frame {
                     js("slate.resized(\(id), \(js: f.dict))")
@@ -425,6 +438,29 @@ final class Platform {
                 if let element = windows[id]?.element { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
             }
         }
+    }
+
+    // `rect` is in Accessibility coordinates; flipping is its own inverse.
+    private func showHighlight(_ rect: CGRect?) {
+        guard let rect else {
+            highlight?.orderOut(nil)
+            return
+        }
+        let panel = highlight ?? {
+            let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+            p.level = .floating
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.ignoresMouseEvents = true
+            p.collectionBehavior = [.canJoinAllSpaces, .transient]
+            p.contentView = NSHostingView(rootView: RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.25))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 2)))
+            return p
+        }()
+        highlight = panel
+        panel.setFrame(NSScreen.flip(rect), display: true)
+        panel.orderFrontRegardless()
     }
 
     private func showMessage(_ text: String, _ screen: CGDirectDisplayID, _ svg: String?) {
