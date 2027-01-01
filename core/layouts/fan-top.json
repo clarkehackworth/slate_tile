@@ -1,1 +1,1 @@
-{"name": "Fan Top", "type": "fan", "axis": "y", "taper": "both", "taperStep": 0.02, "ratio": 0.8}
+{"name": "Fan Top", "type": "fan", "axis": "y", "topTaper": "behind", "bottomTaper": "behind", "topStep": 0.02, "bottomStep": 0.02, "ratio": 0.8}

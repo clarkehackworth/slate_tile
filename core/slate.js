@@ -46,6 +46,7 @@ export const COMMANDS = [
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const inset = (r, d) => ({...r, x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d});
+const MIN_HEIGHT = 80;  // a top/bottom drag can't shrink a window past this
 const contains = (r, p) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
 // How near a pane's edge, in pixels, the mouse has to take hold to drag it: a
 // window's resize border reaches a little outside the window.
@@ -62,6 +63,7 @@ export class Slate {
         this.paneOf = new Map();      // window id -> its pane in a nested layout
         this.monitors = {};
         this.lastFocused = new Map(); // "screen:space" -> window id
+        this.heights = new Map();     // window id -> {top, bottom} px a top/bottom drag cut from its layout frame
     }
 
     // --- events from the platform ---
@@ -77,6 +79,7 @@ export class Slate {
         this.order = this.order.filter(other => other !== id);
         this.floating.delete(id);
         this.paneOf.delete(id);
+        this.heights.delete(id);
     }
 
     focused(id) {
@@ -96,8 +99,12 @@ export class Slate {
         const drop = this._drop(id, point);
         if (!drop)
             return;
-        if (drop.swap !== undefined)
+        // Dropped into another place: back to the layout's size for both windows.
+        this.heights.delete(id);
+        if (drop.swap !== undefined) {
+            this.heights.delete(drop.swap);
             return this._swap(id, drop.swap);
+        }
         if (drop.index !== undefined)
             return void this.paneOf.set(id, drop.group.layout.addPane(drop.group.state, drop.index, drop.used, this.paneOf.get(id)));
         this.paneOf.set(id, drop.pane);
@@ -155,9 +162,17 @@ export class Slate {
     resized(id, frame, from, to) {
         const group = this._groupOf(id);
         const a = group?.assignments?.find(other => other.id === id);
-        if (a && this._resizedOuter(group, a, frame, from, to))
+        if (!a)
             return;
-        if (!a?.rect.axis)
+        if (this._resizedOuter(group, a, frame, from, to))
+            return;
+        // A top/bottom drag shrinks that one window in place; _group re-applies
+        // it until the window is dropped elsewhere or the layout changes. Not
+        // when the fan runs down the screen, where up and down is the window's
+        // own size (the ratio, below).
+        if (a.rect.axis !== 'y')
+            this._resizedHeight(id, a, frame);
+        if (!a.rect.axis)
             return;
         const dim = a.rect.axis === 'x' ? 'w' : 'h';
         // In a nested layout it is the window's own pane that is resized.
@@ -190,6 +205,21 @@ export class Slate {
         const delta = grown * (o.span ?? 1) / group.area[dim];
         group.state.ratio = clamp(group.state.ratio + (o.main ? delta : -delta), 0.1, group.layout.maxRatio);
         return true;
+    }
+
+    // Remember how far a top/bottom drag pushed this window's edges in from its
+    // layout frame (`a.base`). reflow puts it back there each time until the
+    // layout frame itself changes. Never collapses it below a usable height.
+    _resizedHeight(id, a, frame) {
+        const dead = v => Math.abs(v) < 3 ? 0 : v;  // window managers nudge by a pixel
+        let top = Math.max(0, dead(Math.round(frame.y - a.base.y)));
+        let bottom = Math.max(0, dead(Math.round((a.base.y + a.base.h) - (frame.y + frame.h))));
+        top = Math.min(top, a.base.h - MIN_HEIGHT);
+        bottom = Math.min(bottom, a.base.h - MIN_HEIGHT - top);
+        if (top <= 0 && bottom <= 0)
+            this.heights.delete(id);
+        else
+            this.heights.set(id, {top: Math.max(0, top), bottom: Math.max(0, bottom)});
     }
 
     reflow() {
@@ -241,10 +271,12 @@ export class Slate {
             if (!keys.includes(select))
                 return;
             space.layout = select;
+            this.heights.clear();   // a new layout sizes its windows afresh
             this._showLayout(at.screen, select);
         } else if (name.startsWith('cycle-layout')) {
             const index = keys.indexOf(group.layoutKey);
             space.layout = keys[index < 0 ? 0 : mod(index + dir, keys.length)];
+            this.heights.clear();
             this._showLayout(at.screen, space.layout);
         } else if (name === 'display-current-layout') {
             this._showLayout(at.screen, group.layoutKey);
@@ -350,8 +382,17 @@ export class Slate {
             // layout inside a pane deals its windows out afresh each time.
             if (rect.pane !== undefined)
                 this.paneOf.set(ids[n], +`${rect.pane}`.split('.')[0]);
+            const id = ids[n];
             const {x, y, w, h} = inset(rect, half);
-            return {id: ids[n], rect, frame: {x, y, w, h}};
+            const base = {x, y, w, h};
+            // A top/bottom drag sticks to the window, re-applied over whatever
+            // layout frame it has now (so it survives a fan restack on focus),
+            // clamped to fit. dragEnded and a layout change clear it.
+            const cut = this.heights.get(id);
+            const top = cut ? Math.max(0, Math.min(cut.top, base.h - MIN_HEIGHT)) : 0;
+            const bottom = cut ? Math.max(0, Math.min(cut.bottom, base.h - MIN_HEIGHT - top)) : 0;
+            const frame = cut ? {...base, y: base.y + top, h: base.h - top - bottom} : base;
+            return {id, rect, base, frame};
         });
         return {key, monitor, space, state, layout, layoutKey, stacked: !!layout?.stacked, ids, area, assignments};
     }

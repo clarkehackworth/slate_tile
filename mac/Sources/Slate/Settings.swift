@@ -192,12 +192,10 @@ private struct LayoutsTab: View {
                 Text(layout.key).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            // Your own layouts are edited in place; a built-in is copied first.
-            if let file = layout.file {
-                Button("Edit") { edit(layout.def, file: file) }
-            } else {
-                Button("Copy and Edit") { edit(layout.def.merging(["name": "\(layout.name) copy"]) { $1 }, file: nil) }
-            }
+            // Edit in place. A built-in writes to an overlay file of the same
+            // name in the user dir, which replaces it, or can be copied to a new one.
+            Button("Edit") { edit(layout.def, file: layout.file ?? Settings.layoutDir.appendingPathComponent(layout.key + ".json")) }
+            Button("Copy and Edit") { edit(layout.def.merging(["name": "\(layout.name) copy"]) { $1 }, file: nil) }
             Toggle("", isOn: Binding(
                 get: { settings.config.layouts.contains(layout.key) },
                 set: { on in

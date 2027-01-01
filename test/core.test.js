@@ -93,24 +93,36 @@ test('fan gives every window the main width, each one step further out', () => {
     assert.equal(makeLayout({name: 'x', type: 'fan'}).ratio, 0.8);
     assert.deepEqual(makeLayout({name: 'x', type: 'two-pane', panes: [{type: 'fan', mainLast: true}, {type: 'fan'}]})
         .frames(4, SCREEN, {count: 1, ratio: 0.5}).map(r => [r.x, r.w]), [[192, 768], [960, 768], [0, 768], [1152, 768]]);
+    // Exponential peek: the first window behind peeks out most, each one after
+    // it less (linear would step 0, 192, 384). The last still sits at the edge.
+    assert.deepEqual(makeLayout({name: 'x', type: 'fan', peekType: 'exponential'})
+        .frames(3, SCREEN, {count: 1, ratio: 0.8}).map(r => r.x), [0, 256, 384]);
+    assert.throws(() => makeLayout({name: 'x', type: 'fan', peekType: 'curvy'}), /peekType/);
     // The main window is drawn last in the icon, on top.
     assert.match(layoutSvg(LAYOUTS.fan), /#9a9996.*#9a9996.*#3584e4/);
 });
 
 test('fan with taper makes each window behind shorter', () => {
     const yh = (def, n = 3) => makeLayout({name: 'x', type: 'fan', ...def}).frames(n, SCREEN, {count: 1, ratio: 0.8}).map(r => [r.y, r.h]);
-    assert.deepEqual(yh({taper: 'none'}), [[30, 1050], [30, 1050], [30, 1050]]);
-    assert.deepEqual(yh({taper: 'top', taperStep: 0.1}), [[30, 1050], [135, 945], [240, 840]]);
-    assert.deepEqual(yh({taper: 'bottom', taperStep: 0.1}), [[30, 1050], [30, 945], [30, 840]]);
-    assert.deepEqual(yh({taper: 'both'}), [[30, 1050], [83, 944], [135, 840]]);   // 0.05 a layer unless set
-    assert.deepEqual(yh({taper: 'both', taperStep: 0}), [[30, 1050], [30, 1050], [30, 1050]]);
-    // A deep stack stops getting shorter at 0.3 of the height an edge.
-    assert.deepEqual(yh({taper: 'both', taperStep: 0.2}, 4).slice(2), [[345, 420], [345, 420]]);
+    assert.deepEqual(yh({topTaper: 'none'}), [[30, 1050], [30, 1050], [30, 1050]]);
+    assert.deepEqual(yh({topTaper: 'behind', topStep: 0.1}), [[30, 1050], [135, 945], [240, 840]]);
+    assert.deepEqual(yh({bottomTaper: 'behind', bottomStep: 0.1}), [[30, 1050], [30, 945], [30, 840]]);
+    assert.deepEqual(yh({topTaper: 'behind', bottomTaper: 'behind'}), [[30, 1050], [83, 944], [135, 840]]);   // 0.05 a layer unless set
+    assert.deepEqual(yh({topTaper: 'behind', bottomTaper: 'behind', topStep: 0, bottomStep: 0}), [[30, 1050], [30, 1050], [30, 1050]]);
+    // Each edge moves in by its own step; a deep stack stops at 0.3 of the height.
+    assert.deepEqual(yh({topTaper: 'behind', bottomTaper: 'behind', topStep: 0.1, bottomStep: 0}), [[30, 1050], [135, 945], [240, 840]]);
+    assert.deepEqual(yh({topTaper: 'behind', bottomTaper: 'behind', topStep: 0.2, bottomStep: 0.2}, 4).slice(2), [[345, 420], [345, 420]]);
+    // Windows in front get shorter instead: the frontmost is cut most, the back full.
+    assert.deepEqual(yh({topTaper: 'front', topStep: 0.1}), [[240, 840], [135, 945], [30, 1050]]);
     // Down the screen it is the left and right edges that move in.
-    assert.deepEqual(makeLayout({name: 'x', type: 'fan', axis: 'y', taper: 'top', taperStep: 0.1})
+    assert.deepEqual(makeLayout({name: 'x', type: 'fan', axis: 'y', topTaper: 'behind', topStep: 0.1})
         .frames(2, SCREEN, {count: 1, ratio: 0.8}).map(r => [r.x, r.w, r.h]), [[0, 1920, 840], [192, 1728, 840]]);
+    // The old whole-fan taper/taperStep are still read when the per-edge keys are absent.
+    assert.deepEqual(yh({taper: 'top', taperStep: 0.1}), yh({topTaper: 'behind', topStep: 0.1}));
+    assert.deepEqual(yh({taperFront: 'top', taperStep: 0.1}), yh({topTaper: 'front', topStep: 0.1}));
+    assert.throws(() => makeLayout({name: 'x', type: 'fan', topTaper: 'x'}), /topTaper/);
     assert.throws(() => makeLayout({name: 'x', type: 'fan', taper: 'left'}), /taper/);
-    assert.throws(() => makeLayout({name: 'x', type: 'fan', taperStep: 2}), /taperStep/);
+    assert.throws(() => makeLayout({name: 'x', type: 'fan', topStep: 2}), /topStep/);
 });
 
 test('fan with peek shows a fixed share of each window and still fills the screen', () => {
@@ -315,6 +327,48 @@ test('fan: the focused window is pulled to the top, the rest keep their order', 
     click(4);
     assert.deepEqual(slate.order.filter(id => id !== 9), [1, 2, 4, 3]);
     assert.equal(p.stacking, null);
+});
+
+test('a top/bottom drag shrinks that window and sticks until a re-tile', () => {
+    const {slate, frame} = fake();
+    assert.deepEqual(frame(1), {x: 0, y: 0, w: 500, h: 800});   // full height, left
+    // Drag the bottom edge up: only window 1 shrinks, and it holds across a reflow.
+    slate.resized(1, {x: 0, y: 0, w: 500, h: 600});
+    slate.reflow();
+    assert.deepEqual(frame(1), {x: 0, y: 0, w: 500, h: 600});
+    assert.deepEqual(frame(2), {x: 500, y: 0, w: 500, h: 400});  // its pane neighbour is untouched
+    // A corner drag changes the width (the split) too but keeps the height.
+    slate.resized(1, {x: 0, y: 150, w: 400, h: 450});
+    slate.reflow();
+    assert.deepEqual(frame(1), {x: 0, y: 150, w: 400, h: 450});   // narrower and still short
+    // A width-only change keeps it; the cut doesn't depend on the width.
+    slate.command('expand-main');
+    assert.equal(frame(1).h, 450);
+    // A re-tile that gives it a new height drops the override.
+    slate.config.layouts = ['row'];
+    slate.command('select-row-layout');
+    assert.equal(frame(1).y, 0);
+    assert.ok(frame(1).h < 800 && frame(1).h !== 450);
+});
+
+test('fan: a top/bottom resize sticks to the window through a restack, until a drop', () => {
+    const {p, slate, frame} = fake(3);
+    slate.config.available = {...LAYOUTS, plain: makeLayout({name: 'Plain', type: 'fan'})};  // no taper: heights stay exact
+    slate.config.layouts = ['plain'];
+    slate._group(0, 0).state.ratio = 0.8;
+    slate.reflow();
+    assert.deepEqual(frame(1), {x: 0, y: 0, w: 800, h: 800});   // main, on top, full height
+    slate.resized(1, {x: 0, y: 0, w: 800, h: 600});             // drag the bottom up
+    slate.reflow();
+    assert.equal(frame(1).h, 600);
+    const click = id => { p.focus_ = id; slate.focused(id); slate.reflow(); };
+    click(2);
+    assert.equal(frame(1).h, 600);        // window 1 went to a back layer but kept its height
+    click(1);
+    assert.equal(frame(1).h, 600);        // and again when it comes back to the top
+    slate.dragEnded(1, {x: 950, y: 400}); // drop it onto another window's place
+    slate.reflow();
+    assert.equal(frame(1).h, 800);        // back to the layout size
 });
 
 test('panes: each fan is reordered and paged through on its own', () => {

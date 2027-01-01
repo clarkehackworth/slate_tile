@@ -128,7 +128,10 @@ final class LayoutEditor: ObservableObject {
     func delete() -> Bool {
         guard let file else { return false }
         do {
-            try FileManager.default.removeItem(at: file)
+            // An unsaved built-in overlay has no file yet; deleting just reverts.
+            if FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.removeItem(at: file)
+            }
             return true
         } catch {
             failure = error.localizedDescription

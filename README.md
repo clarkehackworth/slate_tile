@@ -58,7 +58,11 @@ Default shortcuts follow Amethyst, with `mod1` = Shift+Alt and `mod2` = Ctrl+Shi
 | mod1 I / Z | show layout name / re-tile |
 
 Dragging a window onto another swaps them; resizing a tiled window with the
-mouse moves the split. Moving windows between workspaces is left to GNOME's own
+mouse moves the split. Dragging a window's top or bottom edge where that does
+not move a split instead just shortens that one window. It stays that tall as
+the fan restacks around it and as you focus back and forth; dropping it
+somewhere else, or switching layout, gives it the layout's size again.
+Moving windows between workspaces is left to GNOME's own
 shortcuts (Super+Shift+PageUp/PageDown); Slate re-tiles both ends.
 
 Settings live in the preferences window (`gnome-extensions prefs slate@slate-tile`):
@@ -86,7 +90,7 @@ a built-in's name replaces it.
 | `paned` | `axis`, `main`, `sec`: `"x"` or `"y"`; `mainLast`, `reverseSec`: `true` |
 | `two-pane` | `mainLast` |
 | `three-column` | `mainColumn`: `left`, `middle` or `right` |
-| `fan` | `axis`: `"x"` or `"y"`; `mainLast`; `peek`: above 0, up to 1; `taperStep`: 0 to 1; `taper`: `top`, `bottom` or `both` |
+| `fan` | `axis`: `"x"` or `"y"`; `mainLast`; `peekType`: `linear` or `exponential`; `peek`: above 0, up to 1; `topTaper`, `bottomTaper`: `behind`, `front` or `none`; `topStep`, `bottomStep`: 0 to 1 |
 | `fullscreen`, `floating` | |
 
 `fan` overlaps the windows like sheets of paper fanned out: each is full height
@@ -99,8 +103,12 @@ expand main change how much of the windows behind shows. With `"axis": "y"` the
 fan runs down the screen instead: full width, main window at the top (the bottom
 with `mainLast`). Built in as `fan`, `fan-left`, `fan-top` and `fan-bottom`:
 
-    {"name": "Fan", "type": "fan", "mainLast": true, "taper": "top", "taperStep": 0.02, "ratio": 0.95}
-    {"name": "Fan Bottom", "type": "fan", "axis": "y", "mainLast": true, "taper": "both", "taperStep": 0.02, "ratio": 0.8}
+    {"name": "Fan", "type": "fan", "mainLast": true, "topTaper": "behind", "topStep": 0.02, "ratio": 0.95}
+    {"name": "Fan Bottom", "type": "fan", "axis": "y", "mainLast": true, "topTaper": "behind", "bottomTaper": "behind", "topStep": 0.02, "bottomStep": 0.02, "ratio": 0.8}
+
+By default the windows behind are spread evenly, each peeking out the same
+amount. `"peekType": "exponential"` instead gives the first window behind the
+widest peek and each one after it less, so the last shows least.
 
 With `peek`, each window behind shows that fraction of its own width however
 many there are, and the windows narrow as more are added so the fan still
@@ -108,12 +116,14 @@ fills the screen. `ratio` and resizing are then ignored:
 
     {"name": "Fan Peek", "type": "fan", "mainLast": true, "peek": 0.1}
 
-With `taper`, each window behind is also shorter than the one in front of it:
-its top lower (`top`), its bottom higher (`bottom`) or `both`, by `taperStep` of
-the screen height for every layer (0.05 unless set), up to 0.3 an edge. In a
-fan down the screen it is the left and right edges that move in:
+With `topTaper` and `bottomTaper`, that edge of each window moves in so the
+windows get shorter as they go: `behind` makes each window behind shorter than
+the one in front of it, `front` the other way round so the frontmost is
+shortest, `none` not at all. `topStep` and `bottomStep` set how far that edge
+moves in per layer, as a share of the screen height (0.05 unless set), up to
+0.3 an edge. In a fan down the screen these are the left and right edges:
 
-    {"name": "Fan Stack", "type": "fan", "taper": "both", "taperStep": 0.04}
+    {"name": "Fan Stack", "type": "fan", "topTaper": "behind", "bottomTaper": "behind", "topStep": 0.04, "bottomStep": 0.04}
 
 `panes` puts a layout inside each tile of another. The outer layout is worked
 out for one window per pane, and each pane's layout fills the tile it gets.

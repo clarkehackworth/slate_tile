@@ -49,7 +49,10 @@ export function editLayout(window, def, file, taken) {
         dialog.connect('response', (_, response) => {
             if (response !== 'delete')
                 return;
-            Gio.File.new_for_path(file).delete(null);
+            // An unsaved built-in overlay has no file yet; deleting just reverts.
+            const f = Gio.File.new_for_path(file);
+            if (f.query_exists(null))
+                f.delete(null);
             window.pop_subpage();
         });
         dialog.present(window);

@@ -94,19 +94,41 @@ function threeColumn(n, frame, {count, ratio}, mainColumn) {
 // the screen height a layer (the left and right edges in a fan down the
 // screen). The steps stop at MAX_TAPER so a deep stack keeps some height.
 const MAX_TAPER = 0.3;
-function fan(n, frame, {ratio}, {mainLast, peek, axis = 'x', taper, taperStep = 0.05}) {
+// Which way an edge tapers: 'behind' makes each window shorter than the one in
+// front (deeper layers cut more, depth i), 'front' the other way (depth n-1-i),
+// 'none' not at all. Down the screen these are the left and right edges. The
+// old whole-fan `taper`/`taperFront` are read as a fallback.
+const edgeDir = (def, edge) =>
+    def[edge === 'top' ? 'topTaper' : 'bottomTaper']
+    ?? (def.taper === edge || def.taper === 'both' ? 'behind'
+        : def.taperFront === edge || def.taperFront === 'both' ? 'front' : 'none');
+// ponytail: exponential spread halves each window's peek behind the last;
+// 0.5 unless a decay knob is ever wanted.
+const PEEK_DECAY = 0.5;
+function fan(n, frame, {ratio}, def) {
+    const {mainLast, peek, peekType, axis = 'x', topStep, bottomStep, taperStep = 0.05} = def;
     const [pos, dim, crossPos, crossDim] = axis === 'x' ? ['x', 'w', 'y', 'h'] : ['y', 'h', 'x', 'w'];
     const size = n > 1 ? Math.round(peek ? frame[dim] / (1 + (n - 1) * peek) : frame[dim] * ratio) : frame[dim];
     const rest = frame[dim] - size;
-    const near = taper === 'top' || taper === 'both';
-    const far = taper === 'bottom' || taper === 'both';
+    const depth = edge => {
+        const d = edgeDir(def, edge);
+        return d === 'behind' ? i => i : d === 'front' ? i => n - 1 - i : null;
+    };
+    const [topDepth, bottomDepth] = [depth('top'), depth('bottom')];
+    const [tStep, bStep] = [topStep ?? taperStep, bottomStep ?? taperStep];
     return Array.from({length: n}, (_, i) => {
-        const step = i && Math.round(rest * i / (n - 1));
-        const cut = Math.round(frame[crossDim] * Math.min(i * taperStep, MAX_TAPER));
+        // Linear spreads the windows behind evenly; exponential gives the
+        // first the widest peek and each one after it a share smaller by
+        // PEEK_DECAY, so the last shows least. Both put the last window at rest.
+        const step = i && Math.round(peekType === 'exponential'
+            ? rest * (1 - PEEK_DECAY ** i) / (1 - PEEK_DECAY ** (n - 1))
+            : rest * i / (n - 1));
+        const cut = (d, s) => d ? Math.round(frame[crossDim] * Math.min(d(i) * s, MAX_TAPER)) : 0;
+        const [top, bottom] = [cut(topDepth, tStep), cut(bottomDepth, bStep)];
         // Every window grows with the ratio, the ones behind too: span -1
         // undoes the sign resized() gives a non-main window.
         return {...frame, [pos]: frame[pos] + (mainLast ? rest - step : step), [dim]: size,
-            [crossPos]: frame[crossPos] + (near ? cut : 0), [crossDim]: frame[crossDim] - cut * (near + far),
+            [crossPos]: frame[crossPos] + top, [crossDim]: frame[crossDim] - top - bottom,
             main: !i, axis: n > 1 && !peek ? axis : undefined, span: i ? -1 : 1, max: MAX_FAN_RATIO};
     });
 }
@@ -134,6 +156,7 @@ const TYPES = {
 // 'count' (1 up), 'fraction' (0 to 1, where 0 leaves the option out), or
 // 'share' (0 to 0.5 in hundredths, 0.05 unless set).
 const STACK = {y: 'One above the other', x: 'Side by side'};
+const EDGE_TAPER = {none: 'No', behind: 'Windows behind', front: 'Windows in front'};
 const RATIO = ['Main pane size', 'ratio', 'Share of the screen, to start with'];
 const COUNT = ['Main pane windows', 'count', 'To start with'];
 const LAST = ['Main pane on the right or bottom', 'bool'];
@@ -153,10 +176,13 @@ export const OPTIONS = {
         axis: ['Fans out', {x: 'Across the screen', y: 'Down the screen'}],
         mainLast: ['Main window on the right or bottom', 'bool'],
         ratio: ['Window size', 'size', 'Share of the screen, to start with'],
+        peekType: ['Peek type', {linear: 'Linear', exponential: 'Exponential'},
+            'Windows behind peek out evenly, or each less than the one in front'],
         peek: ['Peek', 'fraction', 'Share of each window behind that shows; 0 to go by the window size'],
-        taper: ['Windows behind get shorter', {none: 'No', top: 'Tops lower', bottom: 'Bottoms higher', both: 'Both'},
-            'Left and right edges, in a fan down the screen'],
-        taperStep: ['Shorter by', 'share', 'Share of the screen height, each layer and edge'],
+        topTaper: ['Top edge tapers', EDGE_TAPER, 'Or the left edge, in a fan down the screen'],
+        topStep: ['Top shorter by', 'share', 'Share of the screen height, each layer'],
+        bottomTaper: ['Bottom edge tapers', EDGE_TAPER, 'Or the right edge, in a fan down the screen'],
+        bottomStep: ['Bottom shorter by', 'share', 'Share of the screen height, each layer'],
     },
     'fullscreen': {},
     'floating': {},
@@ -170,10 +196,17 @@ export function makeLayout(def) {
         throw new Error('"mainColumn" must be left, middle or right');
     if (def.peek !== undefined && !(def.peek > 0 && def.peek <= 1))
         throw new Error('"peek" must be a number above 0, up to 1');
-    if (def.taperStep !== undefined && !(def.taperStep >= 0 && def.taperStep <= 1))
-        throw new Error('"taperStep" must be a number from 0 to 1');
-    if (def.taper && !['none', 'top', 'bottom', 'both'].includes(def.taper))
-        throw new Error('"taper" must be none, top, bottom or both');
+    for (const k of ['taperStep', 'topStep', 'bottomStep'])
+        if (def[k] !== undefined && !(def[k] >= 0 && def[k] <= 1))
+            throw new Error(`"${k}" must be a number from 0 to 1`);
+    for (const k of ['topTaper', 'bottomTaper'])
+        if (def[k] && !['none', 'behind', 'front'].includes(def[k]))
+            throw new Error(`"${k}" must be none, behind or front`);
+    if (def.peekType && !['linear', 'exponential'].includes(def.peekType))
+        throw new Error('"peekType" must be linear or exponential');
+    for (const k of ['taper', 'taperFront'])  // the old whole-fan form, still read
+        if (def[k] && !['none', 'top', 'bottom', 'both'].includes(def[k]))
+            throw new Error(`"${k}" must be none, top, bottom or both`);
     for (const k of ['axis', 'main', 'sec']) {
         if (def[k] && !['x', 'y'].includes(def[k]))
             throw new Error(`"${k}" must be "x" or "y"`);

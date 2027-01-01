@@ -180,13 +180,19 @@ export default class SlatePreferences extends ExtensionPreferences {
                     move('go-up-symbolic', 'Earlier in the cycle', i - 1);
                     move('go-down-symbolic', 'Later in the cycle', i + 1);
                 }
-                // Your own layouts are edited in place; a built-in is copied first.
+                // Edit in place. A built-in writes to an overlay file of the same
+                // name in the user dir, which replaces it (see loadLayouts).
                 const mine = layout.file.startsWith(`${userLayoutDir()}/`);
-                const edit = new Gtk.Button({icon_name: mine ? 'document-edit-symbolic' : 'edit-copy-symbolic',
-                    tooltip_text: mine ? 'Edit' : 'Copy and edit', valign: Gtk.Align.CENTER, css_classes: ['flat']});
-                edit.connect('clicked', () => editLayout(window, mine ? layout.def : {...layout.def, name: `${layout.name} copy`},
-                    mine ? layout.file : null, Object.keys(this._layouts)));
+                const file = mine ? layout.file : `${userLayoutDir()}/${GLib.path_get_basename(layout.file)}`;
+                const edit = new Gtk.Button({icon_name: 'document-edit-symbolic',
+                    tooltip_text: 'Edit', valign: Gtk.Align.CENTER, css_classes: ['flat']});
+                edit.connect('clicked', () => editLayout(window, layout.def, file, Object.keys(this._layouts)));
                 row.add_suffix(edit);
+                const copy = new Gtk.Button({icon_name: 'edit-copy-symbolic', tooltip_text: 'Copy and edit',
+                    valign: Gtk.Align.CENTER, css_classes: ['flat']});
+                copy.connect('clicked', () => editLayout(window, {...layout.def, name: `${layout.name} copy`},
+                    null, Object.keys(this._layouts)));
+                row.add_suffix(copy);
                 const toggle = new Gtk.Switch({active: i >= 0, valign: Gtk.Align.CENTER});
                 toggle.connect('notify::active', () => settings.set_strv('layouts',
                     toggle.active ? [...cycle, key] : cycle.filter(k => k !== key)));

@@ -55,7 +55,8 @@ test('core and glue load as one script and tile', () => {
     const fan = Object.fromEntries(options[3].options.map(o => [o.key, o]));
     assert.deepEqual(fan.axis.choices.map(c => c.value), ['x', 'y']);
     assert.deepEqual([fan.ratio.kind, fan.ratio.lo, fan.ratio.hi, fan.ratio.fallback], ['size', 0.1, 0.99, 0.8]);
-    assert.deepEqual([fan.taperStep.kind, fan.taperStep.step, fan.taperStep.fallback, fan.mainLast.kind], ['share', 0.01, 0.05, 'bool']);
+    assert.deepEqual([fan.topStep.kind, fan.topStep.step, fan.topStep.fallback, fan.mainLast.kind], ['share', 0.01, 0.05, 'bool']);
+    assert.deepEqual(fan.topTaper.choices.map(c => c.value), ['none', 'behind', 'front']);
     const preview = def => JSON.parse(vm.runInContext(`JSON.stringify(layoutPreview(${JSON.stringify(def)}, 3, 400, 250))`, ctx));
     const dual = preview({name: 'Dual', type: 'two-pane', panes: [{type: 'fan'}, {type: 'paned', panes: [{type: 'paned'}, {type: 'paned'}]}]});
     assert.deepEqual([dual.valid, dual.error, dual.rects.map(r => r.pane)], [true, '', ['0', '1.0', '0']]);
